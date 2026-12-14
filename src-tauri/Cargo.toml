@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "SkyCrystal Virtual LAN —— 零配置虚拟局域网"
 authors = ["SCVLAN"]
 license = "MIT"
-repository = "https://github.com/scvlan/scvlan"
+repository = "https://github.com/bxy-bilibili/SCVLAN"
 edition = "2021"
 rust-version = "1.77"
 
