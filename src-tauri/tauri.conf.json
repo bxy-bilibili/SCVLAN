@@ -12,7 +12,7 @@
   "app": {
     "windows": [
       {
-        "title": "SkyCrystal · Virtual LAN",
+        "title": "SCVLAN",
         "width": 460,
         "height": 620,
         "minWidth": 420,
@@ -26,19 +26,5 @@
     "security": {
       "csp": "default-src 'self' https://asset.localhost; connect-src *; img-src 'self' asset: data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
     }
-  },
-  "bundle": {
-    "active": true,
-    "targets": "all",
-    "icon": [
-      "icons/32x32.png",
-      "icons/128x128.png",
-      "icons/128x128@2x.png",
-      "icons/icon.icns",
-      "icons/icon.ico"
-    ],
-    "category": "Productivity",
-    "shortDescription": "SkyCrystal Virtual LAN —— 零配置虚拟局域网",
-    "longDescription": "SCVLAN 让你和朋友共享一个零配置的虚拟局域网。创建房间、加入房间、立即拥有 10.x.x.x 网段内的虚拟 IP。"
   }
 }
