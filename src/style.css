@@ -1,5 +1,4 @@
-/* SCVLAN 桌面前端 —— Liquid Glass 极简主题 */
-
+/*全局qwq*/
 * { box-sizing: border-box; margin: 0; padding: 0; }
 
 :root {
@@ -24,10 +23,10 @@ html, body, #app {
                "Microsoft YaHei", sans-serif;
   color: var(--text);
   user-select: none;
-  -webkit-app-region: drag;      /* Tauri 窗口可拖动 */
+  -webkit-app-region: drag;
 }
 
-/* ============ 背景 ============ */
+/*背景qwq*/
 body {
   background:
     radial-gradient(1000px 500px at 12% 8%,  rgba(124,200,255,0.18), transparent 60%),
@@ -36,7 +35,7 @@ body {
     linear-gradient(135deg, var(--bg-0) 0%, var(--bg-1) 50%, var(--bg-2) 100%);
 }
 
-/* ============ 主卡片 ============ */
+/*主卡片qwq*/
 .stage {
   height: 100%;
   display: flex;
@@ -58,7 +57,7 @@ body {
 }
 .card-wide { width: min(680px, 100%); }
 
-/* ============ 标题区 ============ */
+/*标题区qwq*/
 .brand {
   font-size: 11px;
   letter-spacing: 4px;
@@ -82,7 +81,7 @@ body {
   line-height: 1.7;
 }
 
-/* ============ 输入框 ============ */
+/*输入框qwq*/
 .field { margin-top: 20px; }
 .field > span {
   display: block;
@@ -110,7 +109,7 @@ body {
   box-shadow: 0 0 0 3px rgba(124,200,255,0.1);
 }
 
-/* ============ 按钮 ============ */
+/*按钮qwq*/
 .actions { display: flex; gap: 10px; margin-top: 22px; }
 
 button.btn {
@@ -149,7 +148,7 @@ button.btn:active { transform: scale(.97); }
 }
 .btn-danger:hover { filter: brightness(1.08); }
 
-/* ============ 分割线 ============ */
+/*分割线qwq*/
 .divider {
   display: flex; align-items: center; gap: 10px;
   margin: 22px 0 4px;
@@ -160,7 +159,7 @@ button.btn:active { transform: scale(.97); }
   background: linear-gradient(90deg, transparent, rgba(255,255,255,0.1), transparent);
 }
 
-/* ============ 房间页面 —— 房间代码大区块 ============ */
+/*房间代码块qwq*/
 .roomcode {
   margin-top: 14px;
   padding: 22px 24px;
@@ -194,7 +193,7 @@ button.btn:active { transform: scale(.97); }
 }
 .roomcode-copy:hover { background: rgba(124,200,255,0.22); }
 
-/* ============ 房间页面 —— 芯片 ============ */
+/*芯片qwq*/
 .row {
   display: flex; justify-content: space-between; align-items: center;
   margin-top: 14px; flex-wrap: wrap; gap: 10px;
@@ -221,7 +220,7 @@ button.btn:active { transform: scale(.97); }
   50%     { opacity: .35; }
 }
 
-/* ============ 成员列表 ============ */
+/*成员列表qwq*/
 .list { display: grid; gap: 8px; margin-top: 18px; }
 .member {
   display: flex; justify-content: space-between; align-items: center;
@@ -250,7 +249,7 @@ button.btn:active { transform: scale(.97); }
   font-size: 12.5px; color: var(--text-dim);
 }
 
-/* ============ Toast ============ */
+/*Toastqwq*/
 .toast {
   position: fixed; left: 50%; bottom: 28px;
   transform: translateX(-50%) translateY(20px);
@@ -269,7 +268,7 @@ button.btn:active { transform: scale(.97); }
 .toast.error { border-color: rgba(255,124,148,0.4); color: #ffb0bf; }
 .toast.ok    { border-color: rgba(124,255,178,0.4); color: #b8ffd5; }
 
-/* ============ 视图切换 ============ */
+/*视图切换qwq*/
 body[data-view="room"] #view-home { display: none; }
 body:not([data-view="room"]) #view-room { display: none; }
 .hidden { display: none !important; }

@@ -1,5 +1,4 @@
-// Package api 封装 Gin HTTP 层。
-// 所有业务逻辑在 room.Manager 里，这里只做参数校验 → 调用 → 返回 JSON。
+//HTTP处理qwq
 package api
 
 import (
@@ -9,28 +8,25 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// Handler 持有 Manager 引用。
+//Handlerqwq
 type Handler struct {
 	Rooms *room.Manager
 }
 
-// NewHandler 构造 Handler。
+//NewHandlerqwq
 func NewHandler(rooms *room.Manager) *Handler {
 	return &Handler{Rooms: rooms}
 }
 
-// clientIP 从 Gin 上下文提取客户端真实 IP（支持 IPv4/IPv6）。
-// Gin 会优先取 X-Forwarded-For 的最后一个有效地址，其次 RemoteAddr。
+//拿真实IPqwq
 func clientIP(c *gin.Context) string { return c.ClientIP() }
 
-// -----------------------------------------------------------------------------
-// 通用响应
-// -----------------------------------------------------------------------------
-
+//错误响应qwq
 type errorResp struct {
 	Error string `json:"error"`
 }
 
+//绑定错误qwq
 func bindError(c *gin.Context, err error) bool {
 	if err != nil {
 		c.JSON(http.StatusBadRequest, errorResp{Error: err.Error()})
@@ -38,18 +34,18 @@ func bindError(c *gin.Context, err error) bool {
 	}
 	return false
 }
+
+//失败qwq
 func fail(c *gin.Context, httpCode int, msg string) {
 	c.JSON(httpCode, errorResp{Error: msg})
 }
 
-// -----------------------------------------------------------------------------
-// CreateRoom POST /api/room/create
-// -----------------------------------------------------------------------------
-
+//创建房间请求qwq
 type createRoomReq struct {
 	Username string `json:"username" binding:"required"`
 }
 
+//CreateRoomqwq
 func (h *Handler) CreateRoom(c *gin.Context) {
 	var req createRoomReq
 	if err := c.ShouldBindJSON(&req); bindError(c, err) {
@@ -64,15 +60,13 @@ func (h *Handler) CreateRoom(c *gin.Context) {
 	c.JSON(http.StatusOK, res)
 }
 
-// -----------------------------------------------------------------------------
-// JoinRoom POST /api/room/join
-// -----------------------------------------------------------------------------
-
+//加入房间请求qwq
 type joinRoomReq struct {
 	RoomCode string `json:"room_code" binding:"required"`
 	Username string `json:"username" binding:"required"`
 }
 
+//JoinRoomqwq
 func (h *Handler) JoinRoom(c *gin.Context) {
 	var req joinRoomReq
 	if err := c.ShouldBindJSON(&req); bindError(c, err) {
@@ -87,16 +81,13 @@ func (h *Handler) JoinRoom(c *gin.Context) {
 	c.JSON(http.StatusOK, res)
 }
 
-// -----------------------------------------------------------------------------
-// ListMembers GET /api/room/:room_code/members
-// -----------------------------------------------------------------------------
-
+//成员列表响应qwq
 type listMembersResp struct {
-	RoomCode   string         `json:"room_code"`
-	SubnetBase string         `json:"subnet_base"`
-	Members    []*room.Member `json:"members"`
+	RoomCode string         `json:"room_code"`
+	Members  []*room.Member `json:"members"`
 }
 
+//ListMembersqwq
 func (h *Handler) ListMembers(c *gin.Context) {
 	code := c.Param("room_code")
 
@@ -108,15 +99,13 @@ func (h *Handler) ListMembers(c *gin.Context) {
 	c.JSON(http.StatusOK, listMembersResp{RoomCode: code, Members: members})
 }
 
-// -----------------------------------------------------------------------------
-// LeaveRoom POST /api/room/leave
-// -----------------------------------------------------------------------------
-
+//退出请求qwq
 type leaveRoomReq struct {
 	RoomCode  string `json:"room_code" binding:"required"`
 	VirtualIP string `json:"virtual_ip" binding:"required"`
 }
 
+//LeaveRoomqwq
 func (h *Handler) LeaveRoom(c *gin.Context) {
 	var req leaveRoomReq
 	if err := c.ShouldBindJSON(&req); bindError(c, err) {
@@ -129,15 +118,13 @@ func (h *Handler) LeaveRoom(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
-// -----------------------------------------------------------------------------
-// Heartbeat POST /api/room/heartbeat
-// -----------------------------------------------------------------------------
-
+//心跳请求qwq
 type heartbeatReq struct {
 	RoomCode  string `json:"room_code" binding:"required"`
 	VirtualIP string `json:"virtual_ip" binding:"required"`
 }
 
+//Heartbeatqwq
 func (h *Handler) Heartbeat(c *gin.Context) {
 	var req heartbeatReq
 	if err := c.ShouldBindJSON(&req); bindError(c, err) {
@@ -147,15 +134,12 @@ func (h *Handler) Heartbeat(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
-// -----------------------------------------------------------------------------
-// Health GET /health
-// -----------------------------------------------------------------------------
-
+//Healthqwq
 func (h *Handler) Health(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
-		"status":  "ok",
-		"rooms":   h.Rooms.RoomsCount(),
-		"ip_used": h.Rooms.UsedIPCount(),
+		"status":   "ok",
+		"rooms":    h.Rooms.RoomsCount(),
+		"ip_used":  h.Rooms.UsedIPCount(),
 		"data_dir": h.Rooms.DataDir(),
 	})
 }

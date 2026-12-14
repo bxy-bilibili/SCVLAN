@@ -1,13 +1,13 @@
-/* SCVLAN 极简桌面前端 —— 纯原生 JS + CSS，零框架依赖 */
+//SCVLAN桌面前端qwq
 import './style.css';
 
-// ---------------- 配置 ----------------
+//接口地址qwq
 const API_BASE = 'http://localhost:2026';
 const $ = (s) => document.querySelector(s);
 
-// ---------------- 状态 ----------------
+//全局状态qwq
 const state = {
-  view: 'home',          // home | room
+  view: 'home',
   username: '',
   roomCode: '',
   virtualIP: '',
@@ -16,7 +16,7 @@ const state = {
   heartbeatTimer: null,
 };
 
-// ---------------- API ----------------
+//API调用qwq
 const api = {
   create() {
     return fetch(`${API_BASE}/api/room/create`, {
@@ -54,29 +54,31 @@ const api = {
   },
 };
 
-// ---------------- Toast ----------------
-const toastTimer = { id: null };
+//Toast提示qwq
+let toastId = null;
 function toast(msg, type = '') {
   const el = $('[data-toast]');
   el.textContent = msg;
   el.className = 'toast show ' + type;
-  clearTimeout(toastTimer.id);
-  toastTimer.id = setTimeout(() => (el.className = 'toast ' + type), 2500);
+  clearTimeout(toastId);
+  toastId = setTimeout(() => (el.className = 'toast ' + type), 2500);
 }
 
-// ---------------- 视图切换 ----------------
+//视图切换qwq
 function switchView(v) {
   state.view = v;
   document.body.dataset.view = v;
   stopTimers();
 }
+
+//停定时器qwq
 function stopTimers() {
   clearInterval(state.memberTimer);
   clearInterval(state.heartbeatTimer);
   state.memberTimer = state.heartbeatTimer = null;
 }
 
-// ---------------- 进入房间 ----------------
+//进入房间qwq
 function enterRoom() {
   switchView('room');
   $('[data-room-code]').textContent = state.roomCode;
@@ -86,6 +88,7 @@ function enterRoom() {
   state.heartbeatTimer = setInterval(() => api.heartbeat(), 15000);
 }
 
+//刷新成员qwq
 async function refreshMembers() {
   try {
     const data = await api.members(state.roomCode);
@@ -104,10 +107,10 @@ async function refreshMembers() {
       list.appendChild(row);
     });
     $('[data-member-count]').textContent = (data.members?.length || 0) + ' 台设备在线';
-  } catch (e) { /* 网络抖动忽略 */ }
+  } catch {}
 }
 
-// ---------------- 事件绑定 ----------------
+//点击事件qwq
 document.addEventListener('click', async (e) => {
   if (e.target.id === 'btn-create') {
     const username = $('[data-input-create]').value.trim();
@@ -116,7 +119,7 @@ document.addEventListener('click', async (e) => {
     try {
       const r = await api.create();
       Object.assign(state, r);
-      toast(`房间已创建：${r.room_code}`, 'ok');
+      toast(`房间已创建: ${r.room_code}`, 'ok');
       enterRoom();
     } catch (d) { toast(d.error || '创建失败', 'error'); }
   }
@@ -154,14 +157,14 @@ document.addEventListener('click', async (e) => {
   }
 });
 
-// 回车提交
+//回车提交qwq
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
-  if (e.target.dataset.inputCreate) $('#btn-create')?.click();
-  if (e.target.dataset.inputJoin)   $('#btn-join')?.click();
+  if (e.target.dataset.inputCreate) document.getElementById('btn-create')?.click();
+  if (e.target.dataset.inputJoin)   document.getElementById('btn-join')?.click();
 });
 
-// 关闭自动退出（Tauri 窗口关闭会触发 pagehide）
+//关闭自动退出qwq
 window.addEventListener('pagehide', () => {
   if (state.view === 'room') {
     const payload = JSON.stringify({
@@ -176,11 +179,9 @@ window.addEventListener('pagehide', () => {
   }
 });
 
+//HTML转义qwq
 function escapeHtml(s) {
   return String(s).replace(/[&<>"']/g, c =>
     ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])
   );
 }
-
-// 开发期（dev mode）自动在控制台打印 API 地址
-console.log('%c[SCVLAN] 期望 Go 后端运行在 ' + API_BASE, 'color:#7cc8ff');
