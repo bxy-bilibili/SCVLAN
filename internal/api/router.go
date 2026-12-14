@@ -1,13 +1,10 @@
 package api
 
 import (
-	"net/http"
-	"path/filepath"
-
 	"github.com/gin-gonic/gin"
 )
 
-func Register(engine *gin.Engine, h *Handler, webRoot string) {
+func Register(engine *gin.Engine, h *Handler) {
 	api := engine.Group("/api")
 	{
 		api.POST("/room/create", h.CreateRoom)
@@ -18,9 +15,4 @@ func Register(engine *gin.Engine, h *Handler, webRoot string) {
 	}
 
 	engine.GET("/health", h.Health)
-
-	engine.GET("/", func(c *gin.Context) {
-		c.File(filepath.Join(webRoot, "index.html"))
-	})
-	engine.StaticFS("/static", http.Dir(filepath.Join(webRoot)))
 }

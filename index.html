@@ -3,10 +3,107 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>SkyCrystal · Virtual LAN</title>
+    <title>SCVLAN</title>
   </head>
   <body>
-    <div id="app"></div>
+    <div id="app">
+      <!--顶栏qwq-->
+      <div class="topbar">
+        <div class="logo">SC<span>VLAN</span></div>
+        <div class="right">
+          <button id="btn-settings" class="btn">设置</button>
+        </div>
+      </div>
+
+      <!--主视图qwq-->
+      <div class="main main-view">
+
+        <!--创建/加入qwq-->
+        <div id="home-view">
+          <div class="card">
+            <div class="card-head">创建房间</div>
+            <div class="card-body">
+              <div class="row">
+                <label>用户名</label>
+                <input id="input-create-name" placeholder="例如：玩家A" maxlength="20" />
+              </div>
+              <div class="btn-row">
+                <button id="btn-create" class="btn btn-primary">创建</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">加入房间</div>
+            <div class="card-body">
+              <div class="row">
+                <label>房间代码</label>
+                <input id="input-join-code" placeholder="SCVLAN-XXX-XXX" maxlength="13" style="font-family: ui-monospace, Menlo, monospace; letter-spacing: 1px;" />
+              </div>
+              <div class="row">
+                <label>用户名</label>
+                <input id="input-join-name" placeholder="例如：玩家B" maxlength="20" />
+              </div>
+              <div class="btn-row">
+                <button id="btn-join" class="btn btn-primary">加入</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!--房间内qwq-->
+        <div id="room-view" style="display:none">
+          <div class="card">
+            <div class="card-head">房间信息</div>
+            <div class="card-body">
+              <div style="margin-bottom:14px">
+                <span class="code-box" id="copy-code">SCVLAN-XXX-XXX</span>
+                <button id="btn-copy" class="btn" style="margin-left:10px">复制代码</button>
+              </div>
+              <div class="room-info">
+                <div class="item">房间代码<b id="display-code">—</b></div>
+                <div class="item">虚拟IP<b id="display-ip">—</b></div>
+              </div>
+              <div style="margin-top:16px;display:flex;gap:8px">
+                <button id="btn-leave" class="btn btn-danger">退出房间</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">在线成员</div>
+            <div class="card-body" style="padding:0">
+              <div id="member-list" class="member-list"></div>
+            </div>
+          </div>
+        </div>
+
+        <!--设置页qwq-->
+        <div id="settings" class="settings">
+          <div class="card">
+            <div class="card-head">SCVLAN 服务地址</div>
+            <div class="card-body">
+              <div class="row">
+                <label>信令服务器 URL</label>
+                <input id="input-base" placeholder="http://localhost:2026" />
+              </div>
+              <div style="font-size:11px;color:var(--text-dim);margin-top:-4px;margin-bottom:12px">
+                指向运行 Go 后端的地址，带端口即可。
+              </div>
+              <div class="btn-row">
+                <button id="btn-save" class="btn btn-primary">保存</button>
+                <button id="btn-test" class="btn">测试连接</button>
+                <button id="btn-reset" class="btn">默认</button>
+                <button id="btn-back" class="btn">← 返回</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="toast" id="toast"></div>
+    </div>
+
     <script type="module" src="/src/main.js"></script>
   </body>
 </html>

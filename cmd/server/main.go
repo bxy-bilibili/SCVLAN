@@ -11,22 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-func resolveWebRoot() string {
-	if env := os.Getenv("SCVLAN_WEB_ROOT"); env != "" {
-		abs, _ := filepath.Abs(env)
-		return abs
-	}
-	if exe, err := os.Executable(); err == nil {
-		candidate := filepath.Join(filepath.Dir(exe), "..", "..", "web")
-		if info, err := os.Stat(candidate); err == nil && info.IsDir() {
-			abs, _ := filepath.Abs(candidate)
-			return abs
-		}
-	}
-	abs, _ := filepath.Abs("web")
-	return abs
-}
-
 func resolveDataDir() string {
 	if env := os.Getenv("SCVLAN_DATA_DIR"); env != "" {
 		return env
@@ -51,13 +35,10 @@ func main() {
 	engine := gin.New()
 	engine.Use(gin.Recovery())
 
-	webRoot := resolveWebRoot()
-	log.Printf("[SCVLAN] web dir: %s", webRoot)
-	api.Register(engine, api.NewHandler(rooms), webRoot)
+	api.Register(engine, api.NewHandler(rooms))
 
 	addr := ":2026"
 	log.Printf("[SCVLAN] signaling on %s", addr)
-	log.Printf("[SCVLAN] desktop connects to http://localhost%s/", addr)
 	if err := engine.Run(addr); err != nil {
 		log.Fatalf("[SCVLAN] server fail: %v", err)
 	}
