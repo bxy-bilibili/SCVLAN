@@ -1,0 +1,126 @@
+name: Build
+
+# 两种触发方式：push/tag 或手动点 Run workflow
+on:
+  push:
+    branches: [main, master]
+    tags: ['v*']
+  workflow_dispatch:
+
+# 三端并行构建
+jobs:
+  # ======================================================
+  # 1. Go 信令服务端（三端各产出一个二进制）
+  # ======================================================
+  go:
+    name: Go Backend (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            exe: scvlan-signaling.exe
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            exe: scvlan-signaling
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            exe: scvlan-signaling
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.22'
+      - name: Build
+        run: |
+          go mod download
+          go build -ldflags="-s -w" -o ${{ matrix.exe }} ./cmd/server
+      - uses: actions/upload-artifact@v4
+        with:
+          name: go-${{ matrix.target }}
+          path: ${{ matrix.exe }}
+
+  # ======================================================
+  # 2. Tauri 桌面客户端（三端）
+  #    用 --bundles none 产出原始二进制，避免图标缺失导致 bundle 失败
+  # ======================================================
+  tauri:
+    name: Tauri Desktop (${{ matrix.os }})
+    needs: []
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+          - os: macos-latest
+            target: x86_64-apple-darwin
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # 前端依赖
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+      - name: Install frontend deps
+        run: npm ci
+      - name: Vite build
+        run: npm run build
+
+      # Rust 工具链
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      # Tauri 构建
+      - uses: tauri-apps/tauri-setup-action@v1
+
+      - name: Tauri build (no bundle)
+        run: |
+          cargo tauri build --bundles none
+
+      # 收集产物
+      - name: Collect artifacts
+        shell: bash
+        run: |
+          mkdir -p artifacts
+          find src-tauri/target/${{ matrix.target }}/release -maxdepth 1 -type f \
+            \( -name "scvlan" -o -name "scvlan.exe" -o -name "scvlan.app" \) \
+            -exec cp {} artifacts/ \;
+          # macOS: 也把 .app 目录一起打
+          if [ -d "src-tauri/target/${{ matrix.target }}/release/bundle/macos/SCVLAN.app" ]; then
+            cp -r "src-tauri/target/${{ matrix.target }}/release/bundle/macos/SCVLAN.app" artifacts/
+          fi
+          ls -la artifacts/
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tauri-${{ matrix.target }}
+          path: artifacts/
+
+  # ======================================================
+  # 3. 发布：tag push 时自动创建 release 上传全部产物
+  # ======================================================
+  release:
+    name: Publish Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [go, tauri]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+      - name: Show downloads
+        run: find dist -type f | head -40
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/**/*
+          generate_release_notes: true
