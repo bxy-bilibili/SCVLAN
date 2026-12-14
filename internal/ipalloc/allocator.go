@@ -1,4 +1,3 @@
-//IP分配器qwq
 package ipalloc
 
 import (
@@ -12,7 +11,6 @@ const (
 	endSuffix   = 254
 )
 
-//分配器结构体qwq
 type Allocator struct {
 	mu         sync.Mutex
 	base       string
@@ -20,7 +18,6 @@ type Allocator struct {
 	nextSuffix int
 }
 
-//创建分配器qwq
 func New(base string) *Allocator {
 	return &Allocator{
 		base:       base,
@@ -29,10 +26,9 @@ func New(base string) *Allocator {
 	}
 }
 
-//拿网段前缀qwq
 func (a *Allocator) Base() string { return a.base }
 
-//分配IPqwq
+// 分配一个空闲IP ૮₍•᷄ࡇ•᷅ ₎ა
 func (a *Allocator) Allocate() (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -54,7 +50,6 @@ func (a *Allocator) Allocate() (string, error) {
 	return "", fmt.Errorf("网段 %s0/24 已耗尽", a.base)
 }
 
-//释放IPqwq
 func (a *Allocator) Release(ip string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -68,14 +63,12 @@ func (a *Allocator) Release(ip string) {
 	}
 }
 
-//已分配数qwq
 func (a *Allocator) UsedCount() int {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	return len(a.used)
 }
 
-//解析尾号qwq
 func parseSuffix(ip string) (int, bool) {
 	parsed := net.ParseIP(ip)
 	if parsed == nil {

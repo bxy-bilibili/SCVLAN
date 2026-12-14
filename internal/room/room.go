@@ -1,4 +1,3 @@
-//房间结构qwq
 package room
 
 import (
@@ -11,7 +10,6 @@ import (
 	"time"
 )
 
-//房间qwq
 type Room struct {
 	Code       string             `json:"room_code"`
 	SubnetBase string             `json:"subnet_base"`
@@ -21,7 +19,6 @@ type Room struct {
 	mu         sync.RWMutex
 }
 
-//新建房间qwq
 func newRoom(code, subnetBase string) *Room {
 	return &Room{
 		Code:       code,
@@ -32,17 +29,14 @@ func newRoom(code, subnetBase string) *Room {
 	}
 }
 
-//拿分配器qwq
 func (r *Room) Alloc() *ipalloc.Allocator { return r.allocator }
 
-//加成员qwq
 func (r *Room) addMember(m *Member) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.members[m.VirtualIP] = m
 }
 
-//删成员qwq
 func (r *Room) removeMember(virtualIP string) *Member {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -54,7 +48,6 @@ func (r *Room) removeMember(virtualIP string) *Member {
 	return m
 }
 
-//查IP存在qwq
 func (r *Room) hasMember(virtualIP string) bool {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -62,7 +55,6 @@ func (r *Room) hasMember(virtualIP string) bool {
 	return ok
 }
 
-//按用户名查qwq
 func (r *Room) findMemberByUsername(username string) *Member {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -74,7 +66,6 @@ func (r *Room) findMemberByUsername(username string) *Member {
 	return nil
 }
 
-//成员列表qwq
 func (r *Room) listMembers() []*Member {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
@@ -85,19 +76,16 @@ func (r *Room) listMembers() []*Member {
 	return out
 }
 
-//成员数qwq
 func (r *Room) count() int {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return len(r.members)
 }
 
-//JSON文件路径qwq
 func (r *Room) StateFile(dataDir string) string {
 	return filepath.Join(dataDir, r.Code+".json")
 }
 
-//序列化快照qwq
 type jsonSnapshot struct {
 	RoomCode   string    `json:"room_code"`
 	SubnetBase string    `json:"subnet_base"`
@@ -105,7 +93,7 @@ type jsonSnapshot struct {
 	Members    []*Member `json:"members"`
 }
 
-//写JSONqwq
+// 原子写入JSON (￣︶￣*))
 func (r *Room) writeState(dataDir string) error {
 	r.mu.RLock()
 	snap := jsonSnapshot{
@@ -137,7 +125,6 @@ func (r *Room) writeState(dataDir string) error {
 	return nil
 }
 
-//删JSONqwq
 func (r *Room) removeState(dataDir string) {
 	path := r.StateFile(dataDir)
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {

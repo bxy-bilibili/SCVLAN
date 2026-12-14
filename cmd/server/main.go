@@ -1,4 +1,3 @@
-//入口qwq
 package main
 
 import (
@@ -12,7 +11,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-//前端目录定位qwq
 func resolveWebRoot() string {
 	if env := os.Getenv("SCVLAN_WEB_ROOT"); env != "" {
 		abs, _ := filepath.Abs(env)
@@ -29,7 +27,6 @@ func resolveWebRoot() string {
 	return abs
 }
 
-//持久化目录定位qwq
 func resolveDataDir() string {
 	if env := os.Getenv("SCVLAN_DATA_DIR"); env != "" {
 		return env
@@ -38,7 +35,7 @@ func resolveDataDir() string {
 	return abs
 }
 
-//主程序qwq
+// 启动喵 ٩(ˊᗜˋ*)و
 func main() {
 	dataDir := resolveDataDir()
 	rooms, err := room.NewManager(dataDir)
@@ -47,6 +44,7 @@ func main() {
 	}
 	log.Printf("[SCVLAN] data dir: %s", rooms.DataDir())
 
+	// 后台清理(・ω<)★
 	go rooms.ReaperLoop(10*time.Second, 60*time.Second)
 
 	gin.SetMode(gin.ReleaseMode)

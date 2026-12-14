@@ -1,9 +1,7 @@
-//成员结构qwq
 package room
 
 import "time"
 
-//成员qwq
 type Member struct {
 	Username  string    `json:"username"`
 	VirtualIP string    `json:"virtual_ip"`
@@ -12,7 +10,6 @@ type Member struct {
 	LastSeen  time.Time `json:"last_seen"`
 }
 
-//新建成员qwq
 func newMember(username, virtualIP, realIP string) *Member {
 	now := time.Now()
 	return &Member{
