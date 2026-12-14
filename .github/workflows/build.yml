@@ -25,17 +25,12 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-go@v5
         with:
           go-version: '1.22'
-
-      - name: Build
-        shell: bash
-        run: |
+      - run: |
           go mod download
           go build -ldflags="-s -w" -o ${{ matrix.exe }} ./cmd/server
-
       - uses: actions/upload-artifact@v4
         with:
           name: go-${{ matrix.target }}
@@ -50,62 +45,34 @@ jobs:
         include:
           - os: windows-latest
             target: x86_64-pc-windows-msvc
-            artifact: scvlan.exe
+            exe: scvlan.exe
           - os: macos-latest
             target: x86_64-apple-darwin
-            artifact: scvlan
+            exe: scvlan
           - os: ubuntu-latest
             target: x86_64-unknown-linux-gnu
-            artifact: scvlan
+            exe: scvlan
     runs-on: ${{ matrix.os }}
-
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-
-      - name: Install frontend deps
-        run: npm install
-
-      - name: Vite build
-        run: npm run build
-
+      - run: npm install
+      - run: npm run build
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: ${{ matrix.target }}
-
       - name: Install Linux deps
         if: matrix.os == 'ubuntu-latest'
         run: |
           sudo apt-get update
-          sudo apt-get install -y \
-            libgtk-3-dev \
-            libwebkit2gtk-4.1-dev \
-            libayatana-appindicator3-dev \
-            librsvg2-dev \
-            libssl-dev \
-            pkg-config
-
-      - name: Cargo build native
-        run: cargo build --release --target ${{ matrix.target }} --manifest-path src-tauri/Cargo.toml
-
-      - name: Collect artifacts
-        shell: bash
-        run: |
-          mkdir -p artifacts
-          if [ "${{ matrix.os }}" = "windows-latest" ]; then
-            cp "src-tauri/target/${{ matrix.target }}/release/${{ matrix.artifact }}" artifacts/
-          else
-            cp "src-tauri/target/${{ matrix.target }}/release/${{ matrix.artifact }}" artifacts/
-          fi
-          ls -la artifacts/
-
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
+      - run: cargo build --release --target ${{ matrix.target }} --manifest-path src-tauri/Cargo.toml
       - uses: actions/upload-artifact@v4
         with:
           name: tauri-${{ matrix.target }}
-          path: artifacts/
+          path: src-tauri/target/${{ matrix.target }}/release/${{ matrix.exe }}
 
   release:
     name: Publish Release
@@ -118,10 +85,6 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: dist
-
-      - name: Show downloads
-        run: find dist -type f | head -40
-
       - uses: softprops/action-gh-release@v2
         with:
           files: dist/**/*

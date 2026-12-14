@@ -1,16 +1,10 @@
 [package]
 name = "scvlan"
 version = "0.1.0"
-description = "SkyCrystal Virtual LAN —— 零配置虚拟局域网"
+description = "SkyCrystal Virtual LAN"
 authors = ["SCVLAN"]
-license = "MIT"
-repository = "https://github.com/bxy-bilibili/SCVLAN"
 edition = "2021"
 rust-version = "1.77"
-
-[lib]
-name = "scvlan_lib"
-crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
@@ -21,7 +15,6 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 
 [features]
-# 默认 bundle 带 custom-protocol
 default = ["custom-protocol"]
 custom-protocol = ["tauri/custom-protocol"]
 
