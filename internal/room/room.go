@@ -93,7 +93,7 @@ type jsonSnapshot struct {
 	Members    []*Member `json:"members"`
 }
 
-// 原子写入JSON (￣︶￣*))
+// 原子写入JSON
 func (r *Room) writeState(dataDir string) error {
 	r.mu.RLock()
 	snap := jsonSnapshot{

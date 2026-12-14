@@ -1,4 +1,3 @@
-//路由注册qwq
 package api
 
 import (
@@ -8,7 +7,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-//Registerqwq
 func Register(engine *gin.Engine, h *Handler, webRoot string) {
 	api := engine.Group("/api")
 	{

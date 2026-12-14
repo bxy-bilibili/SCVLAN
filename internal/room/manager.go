@@ -1,4 +1,3 @@
-//房间管理器qwq
 package room
 
 import (
@@ -12,7 +11,6 @@ import (
 	"time"
 )
 
-//管理器qwq
 type Manager struct {
 	mu        sync.Mutex
 	rooms     map[string]*Room
@@ -20,7 +18,6 @@ type Manager struct {
 	dataDir   string
 }
 
-//创建管理器qwq
 func NewManager(dataDir string) (*Manager, error) {
 	if strings.TrimSpace(dataDir) == "" {
 		dataDir = "./data/rooms"
@@ -39,24 +36,21 @@ func NewManager(dataDir string) (*Manager, error) {
 	}, nil
 }
 
-//数据目录qwq
 func (m *Manager) DataDir() string { return m.dataDir }
 
-//创建返回qwq
 type CreateResult struct {
 	RoomCode   string `json:"room_code"`
 	SubnetBase string `json:"subnet_base"`
 	VirtualIP  string `json:"virtual_ip"`
 }
 
-//加入返回qwq
 type JoinResult struct {
 	RoomCode   string `json:"room_code"`
 	SubnetBase string `json:"subnet_base"`
 	VirtualIP  string `json:"virtual_ip"`
 }
 
-//创建房间qwq
+// 创建新房间 (っ˘ڡ˘ς)
 func (m *Manager) CreateRoom(username, realIP string) (*CreateResult, error) {
 	if strings.TrimSpace(username) == "" {
 		return nil, fmt.Errorf("username 不能为空")
@@ -101,7 +95,6 @@ func (m *Manager) CreateRoom(username, realIP string) (*CreateResult, error) {
 	}, nil
 }
 
-//加入房间qwq
 func (m *Manager) JoinRoom(roomCode, username, realIP string) (*JoinResult, error) {
 	roomCode = strings.ToUpper(strings.TrimSpace(roomCode))
 	if roomCode == "" {
@@ -149,7 +142,6 @@ func (m *Manager) JoinRoom(roomCode, username, realIP string) (*JoinResult, erro
 	}, nil
 }
 
-//成员列表qwq
 func (m *Manager) ListMembers(roomCode string) ([]*Member, error) {
 	roomCode = strings.ToUpper(strings.TrimSpace(roomCode))
 
@@ -163,7 +155,6 @@ func (m *Manager) ListMembers(roomCode string) ([]*Member, error) {
 	return room.listMembers(), nil
 }
 
-//退出房间qwq
 func (m *Manager) LeaveRoom(roomCode, virtualIP string) error {
 	roomCode = strings.ToUpper(strings.TrimSpace(roomCode))
 	virtualIP = strings.TrimSpace(virtualIP)
@@ -200,7 +191,6 @@ func (m *Manager) LeaveRoom(roomCode, virtualIP string) error {
 	return nil
 }
 
-//心跳qwq
 func (m *Manager) Heartbeat(roomCode, virtualIP string) {
 	roomCode = strings.ToUpper(strings.TrimSpace(roomCode))
 	virtualIP = strings.TrimSpace(virtualIP)
@@ -220,7 +210,7 @@ func (m *Manager) Heartbeat(roomCode, virtualIP string) {
 	}
 }
 
-//清理超时成员qwq
+// 清理没心跳的僵尸 ʕノ•ᴥ•ʔノ
 func (m *Manager) reapStaleMembers(timeout time.Duration) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -246,7 +236,6 @@ func (m *Manager) reapStaleMembers(timeout time.Duration) {
 	}
 }
 
-//后台清理协程qwq
 func (m *Manager) ReaperLoop(interval, timeout time.Duration) {
 	log.Printf("[SCVLAN][REAPER] 启动, 间隔=%.0fs 超时=%.0fs",
 		interval.Seconds(), timeout.Seconds())
@@ -257,14 +246,12 @@ func (m *Manager) ReaperLoop(interval, timeout time.Duration) {
 	}
 }
 
-//房间数qwq
 func (m *Manager) RoomsCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return len(m.rooms)
 }
 
-//已用IP数qwq
 func (m *Manager) UsedIPCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -275,10 +262,8 @@ func (m *Manager) UsedIPCount() int {
 	return n
 }
 
-//代码字母表qwq
 const codeAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
-//生成房间代码qwq
 func generateRoomCode() string {
 	r := rand.New(rand.NewSource(time.Now().UnixNano() + rand.Int63()))
 	var b strings.Builder
