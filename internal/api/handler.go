@@ -120,6 +120,7 @@ type mappingEntry struct {
 	Username  string `json:"username"`
 	VirtualIP string `json:"virtual_ip"`
 	RealIP    string `json:"real_ip"`
+	UDPPort   int    `json:"udp_port"`
 }
 
 type mappingResp struct {
@@ -143,6 +144,7 @@ func (h *Handler) Mapping(c *gin.Context) {
 			Username:  m.Username,
 			VirtualIP: m.VirtualIP,
 			RealIP:    m.RealIP,
+			UDPPort:   m.UDPPort,
 		}
 	}
 	c.JSON(http.StatusOK, mappingResp{

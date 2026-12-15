@@ -69,13 +69,13 @@ impl TunState {
         let prefix = if cfg.subnet_base.starts_with("10.") { 16 } else { 24 };
         let mask = prefix_to_mask(prefix);
 
-        let mut tun = tun::Configuration::default()
-            .address(my_ip)
-            .netmask(mask)
-            .build()
-            .map_err(|e| format!("创建 TUN 失败 (可能需要管理员权限): {}", e))?;
-
-        tun.set_up().map_err(|e| format!("set_up 失败: {}", e))?;
+        // tun 0.6 API: tun::create(&Configuration)
+        let tun = tun::create(
+            tun::Configuration::default()
+                .address(my_ip)
+                .netmask(mask)
+                .up(),
+        ).map_err(|e| format!("创建 TUN 失败 (可能需要管理员权限): {}", e))?;
 
         let tun_name = tun.name().to_string();
         println!("[SCVLAN-TUN] 创建成功 name={} ip={}", tun_name, my_ip);
@@ -94,7 +94,7 @@ impl TunState {
         let (cancel_tx, cancel_rx) = std::sync::mpsc::channel::<()>();
         *self.cancel.lock().unwrap() = Some(cancel_tx);
 
-        let tun_clone = tun.try_clone().map_err(|e| format!("clone tun: {}", e))?;
+        let mut tun_r = tun.try_clone().map_err(|e| format!("clone tun: {}", e))?;
         let udp_s = udp_socket.clone();
         let mapping_state = self.mapping.clone();
 
@@ -103,7 +103,7 @@ impl TunState {
             let mut buf = vec![0u8; 65536];
             loop {
                 if cancel_rx.try_recv().is_ok() { break; }
-                let n = match tun_clone.read(&mut buf) {
+                let n = match tun_r.read(&mut buf) {
                     Ok(n) if n > 0 => n,
                     _ => continue,
                 };

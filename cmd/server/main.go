@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/gin-contrib/cors"
 	"github.com/gin-gonic/gin"
 )
 
@@ -34,20 +35,30 @@ func main() {
 	}
 	log.Printf("[SCVLAN] data dir: %s", rooms.DataDir())
 
-	// 后台清理(・ω<)★
 	go rooms.ReaperLoop(10*time.Second, 60*time.Second)
 
 	gin.SetMode(gin.ReleaseMode)
 	engine := gin.New()
+	engine.Use(cors.New(cors.Config{
+		AllowAllOrigins: true,
+		AllowMethods:    []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
+		AllowHeaders:    []string{"Origin", "Content-Type", "Accept"},
+		ExposeHeaders:   []string{"Content-Length"},
+	}))
 	engine.Use(gin.Recovery())
 
-	api.Register(engine, api.NewHandler(rooms))
+	h := api.NewHandler(rooms)
+	api.Register(engine, h)
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+
+	engine.POST("/api/shutdown", func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"ok": true})
+		go func() { time.Sleep(100 * time.Millisecond); stop() }()
+	})
 
 	addr := ":2026"
-	srv := &http.Server{
-		Addr:    addr,
-		Handler: engine,
-	}
+	srv := &http.Server{Addr: addr, Handler: engine}
 
 	go func() {
 		log.Printf("[SCVLAN] signaling on %s", addr)
@@ -55,10 +66,6 @@ func main() {
 			log.Fatalf("[SCVLAN] server fail: %v", err)
 		}
 	}()
-
-	// 优雅退出 qwq
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
 
 	go func() {
 		scanner := bufio.NewScanner(os.Stdin)
