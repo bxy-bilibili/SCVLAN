@@ -4,7 +4,6 @@ mod tun_proxy;
 use proxy::{ListenerConfig, ListenerInfo, ProxyState};
 use tun_proxy::{TunConfig, TunState};
 use std::sync::Arc;
-use tauri::Manager;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -15,10 +14,10 @@ pub enum Mode {
 
 #[derive(Debug, serde::Serialize)]
 pub struct ModeStatus {
-    mode: Mode,
-    running: bool,
-    udp_port: u16,
-    tun_name: Option<String>,
+    pub mode: Mode,
+    pub running: bool,
+    pub udp_port: u16,
+    pub tun_name: Option<String>,
 }
 
 struct AppState {
@@ -49,7 +48,6 @@ fn mode_set(
         _ => return Err("未知模式".into()),
     };
 
-    // 先停当前
     state.port_proxy.stop_all();
     state.tun_proxy.stop();
 
@@ -57,19 +55,17 @@ fn mode_set(
 
     match new_mode {
         Mode::Tun => {
-            // 前端需传 tun_cfg: { my_virtual_ip, subnet_base, udp_listen_port }
             let cfg: TunConfig = serde_json::from_value(
                 tun_cfg.ok_or_else(|| "tun 模式需要配置 (my_virtual_ip / subnet_base / udp_listen_port)".to_string())?,
             ).map_err(|e| format!("TUN 配置解析失败: {}", e))?;
             let port = state.tun_proxy.start(cfg)?;
             state.tun_proxy.set_udp_port(port);
         }
-        Mode::PortForward => {} // 端口监听 start 由前端后续调 proxy_start
+        Mode::PortForward => {}
     }
     Ok(())
 }
 
-// ---- 端口代理 commands ----
 #[tauri::command]
 fn proxy_start(
     state: tauri::State<'_, AppState>,
@@ -94,7 +90,6 @@ fn proxy_list(state: tauri::State<'_, AppState>) -> Vec<ListenerInfo> {
     state.port_proxy.list_listeners()
 }
 
-// ---- 共享 commands ----
 #[tauri::command]
 fn proxy_sync(state: tauri::State<'_, AppState>, mapping_json: String) -> Result<(), String> {
     let m: std::collections::HashMap<String, String> =
@@ -106,13 +101,6 @@ fn proxy_sync(state: tauri::State<'_, AppState>, mapping_json: String) -> Result
 #[tauri::command]
 fn proxy_mappings(state: tauri::State<'_, AppState>) -> std::collections::HashMap<String, String> {
     state.tun_proxy.list_mappings()
-}
-
-// ---- 转发给 JS ----
-impl Mode {
-    pub fn as_str(&self) -> &'static str {
-        match self { Mode::PortForward => "port_forward", Mode::Tun => "tun" }
-    }
 }
 
 //Tauri入口qwq

@@ -5,14 +5,14 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct ListenerConfig {
     pub local_port: u16,
     pub remote_port: u16,
     pub virtual_ip: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct ListenerInfo {
     pub local_port: u16,
     pub remote_port: u16,
@@ -39,11 +39,9 @@ impl ProxyState {
     }
 
     pub fn update_mapping(&self, mapping_json: &str) -> Result<(), String> {
-        // {"10.1.1.3": "2408:xxxx::1234", ...}
         let parsed: HashMap<String, String> = serde_json::from_str(mapping_json)
             .map_err(|e| format!("解析映射失败: {}", e))?;
-        let mut m = self.mapping.lock().unwrap();
-        *m = parsed;
+        *self.mapping.lock().unwrap() = parsed;
         Ok(())
     }
 
@@ -51,21 +49,23 @@ impl ProxyState {
         self.mapping.lock().unwrap().clone()
     }
 
-    pub fn lookup(&self, virtual_ip: &str) -> Option<String> {
+    fn lookup(&self, virtual_ip: &str) -> Option<String> {
         self.mapping.lock().unwrap().get(virtual_ip).cloned()
     }
 
-    pub fn start_listener(&self, cfg: ListenerConfig) -> Result<(), String> {
-        let mut listeners = self.listeners.lock().unwrap();
-        if listeners.contains_key(&cfg.local_port) {
-            return Err(format!("端口 {} 已经在监听", cfg.local_port));
+    pub fn start_listener(self: Arc<Self>, cfg: ListenerConfig) -> Result<(), String> {
+        {
+            let mut listeners = self.listeners.lock().unwrap();
+            if listeners.contains_key(&cfg.local_port) {
+                return Err(format!("端口 {} 已经在监听", cfg.local_port));
+            }
         }
 
         let listener = TcpListener::bind(("127.0.0.1", cfg.local_port))
             .map_err(|e| format!("监听 {} 失败: {}", cfg.local_port, e))?;
 
         let (tx, rx) = std::sync::mpsc::channel::<()>();
-        let state = Arc::new(self);
+        let state = self.clone();
         let lcfg = cfg.clone();
 
         thread::spawn(move || {
@@ -75,26 +75,24 @@ impl ProxyState {
                         let st = state.clone();
                         let lc = lcfg.clone();
                         thread::spawn(move || {
-                            if let Err(e) = st.handle_conn(stream, lc) {
+                            if let Err(e) = handle_conn(&st, stream, lc) {
                                 eprintln!("[SCVLAN-PROXY] 连接错误: {}", e);
                             }
                         });
                     }
                     Err(_) => {
-                        // accept 失败可能是端口刚被关, 试一下是否要退出
-                        if rx.try_recv().is_ok() {
-                            return;
-                        }
+                        if rx.try_recv().is_ok() { return; }
                         thread::sleep(Duration::from_millis(100));
                     }
                 }
-                if rx.try_recv().is_ok() {
-                    return;
-                }
+                if rx.try_recv().is_ok() { return; }
             }
         });
 
-        listeners.insert(cfg.local_port, ActiveListener { config: cfg, cancel: tx });
+        self.listeners.lock().unwrap().insert(
+            cfg.local_port,
+            ActiveListener { config: cfg, cancel: tx },
+        );
         Ok(())
     }
 
@@ -122,68 +120,65 @@ impl ProxyState {
 
     pub fn stop_all(&self) {
         let ports: Vec<u16> = self.listeners.lock().unwrap().keys().copied().collect();
-        for p in ports {
-            self.stop_listener(p);
+        for p in ports { self.stop_listener(p); }
+    }
+}
+
+fn handle_conn(state: &Arc<ProxyState>, mut local: TcpStream, lc: ListenerConfig) -> Result<(), String> {
+    local.set_read_timeout(Some(Duration::from_secs(30))).ok();
+
+    let real_ip = state.lookup(&lc.virtual_ip)
+        .ok_or_else(|| format!("找不到 {} 的真实IP", lc.virtual_ip))?;
+
+    let addr = if real_ip.contains(':') {
+        format!("[{}]:{}", real_ip, lc.remote_port)
+    } else {
+        format!("{}:{}", real_ip, lc.remote_port)
+    };
+
+    let mut remote = TcpStream::connect_timeout(
+        &addr.parse().map_err(|e| format!("解析地址失败: {}", e))?,
+        Duration::from_secs(5),
+    ).map_err(|e| format!("拨号 {} 失败: {}", addr, e))?;
+
+    remote.set_read_timeout(Some(Duration::from_secs(30))).ok();
+
+    let lp = local.peer_addr().map(|a| a.to_string()).unwrap_or_else(|_| "?".into());
+    let rp = remote.peer_addr().map(|a| a.to_string()).unwrap_or_else(|_| "?".into());
+    println!("[SCVLAN-PROXY] 隧道建立 {} <-> {}", lp, rp);
+
+    let mut remote_r = remote.try_clone().map_err(|e| format!("clone remote: {}", e))?;
+    let mut local_r  = local.try_clone().map_err(|e| format!("clone local: {}", e))?;
+
+    let mut remote_w = remote;
+    let mut local_w  = local;
+
+    let h1 = thread::spawn(move || {
+        let mut buf = vec![0u8; 8192];
+        loop {
+            match remote_r.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => { if local_w.write_all(&buf[..n]).is_err() { break; } }
+                Err(_) => break,
+            }
         }
-    }
+        let _ = local_w.flush();
+    });
 
-    fn handle_conn(&self, mut local: TcpStream, lc: ListenerConfig) -> Result<(), String> {
-        local.set_read_timeout(Some(Duration::from_secs(30))).ok();
-
-        let real_ip = self.lookup(&lc.virtual_ip)
-            .ok_or_else(|| format!("找不到 {} 的真实IP", lc.virtual_ip))?;
-
-        let addr = if real_ip.contains(':') {
-            format!("[{}]:{}", real_ip, lc.remote_port)
-        } else {
-            format!("{}:{}", real_ip, lc.remote_port)
-        };
-
-        let mut remote = TcpStream::connect_timeout(
-            &addr.parse().map_err(|e| format!("解析地址失败: {}", e))?,
-            Duration::from_secs(5),
-        ).map_err(|e| format!("拨号 {} 失败: {}", addr, e))?;
-
-        remote.set_read_timeout(Some(Duration::from_secs(30))).ok();
-
-        println!("[SCVLAN-PROXY] 隧道建立 {} <-> {}",
-            local.peer_addr().unwrap_or_default(),
-            remote.peer_addr().unwrap_or_default());
-
-        let (mut r1, mut w1) = (remote.try_clone()?, local.try_clone()?);
-        let (mut r2, mut w2) = (local, remote);
-
-        let h1 = thread::spawn(move || {
-            let mut buf = vec![0u8; 8192];
-            loop {
-                match r1.read(&mut buf) {
-                    Ok(0) => break,
-                    Ok(n) => {
-                        if w1.write_all(&buf[..n]).is_err() { break; }
-                    }
-                    Err(_) => break,
-                }
+    let h2 = thread::spawn(move || {
+        let mut buf = vec![0u8; 8192];
+        loop {
+            match local_r.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => { if remote_w.write_all(&buf[..n]).is_err() { break; } }
+                Err(_) => break,
             }
-            let _ = w1.flush();
-        });
+        }
+        let _ = remote_w.flush();
+    });
 
-        let h2 = thread::spawn(move || {
-            let mut buf = vec![0u8; 8192];
-            loop {
-                match r2.read(&mut buf) {
-                    Ok(0) => break,
-                    Ok(n) => {
-                        if w2.write_all(&buf[..n]).is_err() { break; }
-                    }
-                    Err(_) => break,
-                }
-            }
-            let _ = w2.flush();
-        });
-
-        let _ = h1.join();
-        let _ = h2.join();
-        println!("[SCVLAN-PROXY] 隧道关闭 {}", addr);
-        Ok(())
-    }
+    let _ = h1.join();
+    let _ = h2.join();
+    println!("[SCVLAN-PROXY] 隧道关闭 {}", addr);
+    Ok(())
 }

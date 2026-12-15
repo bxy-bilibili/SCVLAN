@@ -1,10 +1,12 @@
+use std::collections::HashMap;
 use std::io::{Read, Write};
-use std::net::{IpAddr, Ipv4Addr, UdpSocket};
+use std::net::{Ipv4Addr, UdpSocket};
 use std::str::FromStr;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+#[derive(Debug, Clone, serde::Deserialize)]
 pub struct TunConfig {
     pub my_virtual_ip: String,
     pub subnet_base: String,
@@ -30,6 +32,10 @@ impl TunState {
 
     pub fn update_mapping(&self, m: HashMap<String, String>) {
         *self.mapping.lock().unwrap() = m;
+    }
+
+    pub fn list_mappings(&self) -> HashMap<String, String> {
+        self.mapping.lock().unwrap().clone()
     }
 
     pub fn set_udp_port(&self, port: u16) {
@@ -60,19 +66,11 @@ impl TunState {
         let my_ip = Ipv4Addr::from_str(&cfg.my_virtual_ip)
             .map_err(|e| format!("虚拟 IP 解析失败: {}", e))?;
 
-        // 前缀 24 / 16
         let prefix = if cfg.subnet_base.starts_with("10.") { 16 } else { 24 };
         let mask = prefix_to_mask(prefix);
 
-        // 网关 (subnet_base + 1)
-        let gateway = compute_gateway(&cfg.subnet_base);
-        let gw_ip = Ipv4Addr::from_str(&gateway)
-            .map_err(|e| format!("网关解析失败: {}", e))?;
-
-        let address = IpAddr::V4(my_ip);
-
         let mut tun = tun::Configuration::default()
-            .address(address)
+            .address(my_ip)
             .netmask(mask)
             .build()
             .map_err(|e| format!("创建 TUN 失败 (可能需要管理员权限): {}", e))?;
@@ -80,12 +78,7 @@ impl TunState {
         tun.set_up().map_err(|e| format!("set_up 失败: {}", e))?;
 
         let tun_name = tun.name().to_string();
-        println!("[SCVLAN-TUN] 创建成功 name={} ip={} gateway={}", tun_name, my_ip, gateway);
-
-        // 尝试加路由
-        if let Err(e) = tun.add_route(gateway, mask, IpAddr::V4(my_ip)) {
-            println!("[SCVLAN-TUN] add_route 警告 (可忽略): {}", e);
-        }
+        println!("[SCVLAN-TUN] 创建成功 name={} ip={}", tun_name, my_ip);
 
         let bind_addr = format!("[::]:{}", cfg.udp_listen_port);
         let udp_socket = Arc::new(
@@ -162,14 +155,4 @@ impl Default for TunState {
 fn prefix_to_mask(prefix: u8) -> Ipv4Addr {
     let v = if prefix == 0 { 0u32 } else { (!0u32) << (32 - prefix) };
     Ipv4Addr::from(v)
-}
-
-fn compute_gateway(subnet_base: &str) -> String {
-    let trimmed = subnet_base.trim_end_matches('.');
-    let parts: Vec<&str> = trimmed.split('.').collect();
-    if parts.len() == 4 {
-        let last: u8 = parts[3].parse::<u32>().unwrap_or(0).saturating_add(1) as u8;
-        return format!("{}.{}.{}.{}", parts[0], parts[1], parts[2], last);
-    }
-    trimmed.to_string()
 }
