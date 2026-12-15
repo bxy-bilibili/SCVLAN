@@ -191,7 +191,7 @@ func (m *Manager) LeaveRoom(roomCode, virtualIP string) error {
 	return nil
 }
 
-func (m *Manager) Heartbeat(roomCode, virtualIP string) {
+func (m *Manager) Heartbeat(roomCode, virtualIP string, udpPort int) {
 	roomCode = strings.ToUpper(strings.TrimSpace(roomCode))
 	virtualIP = strings.TrimSpace(virtualIP)
 	if roomCode == "" || virtualIP == "" {
@@ -207,6 +207,9 @@ func (m *Manager) Heartbeat(roomCode, virtualIP string) {
 	}
 	if mem, ok := room.members[virtualIP]; ok {
 		mem.LastSeen = time.Now()
+		if udpPort > 0 {
+			mem.UDPPort = udpPort
+		}
 	}
 }
 
@@ -252,6 +255,17 @@ func (m *Manager) RoomsCount() int {
 	return len(m.rooms)
 }
 
+func (m *Manager) SubnetOf(roomCode string) (string, error) {
+	roomCode = strings.ToUpper(strings.TrimSpace(roomCode))
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	room, ok := m.rooms[roomCode]
+	if !ok {
+		return "", fmt.Errorf("房间 %s 不存在", roomCode)
+	}
+	return room.SubnetBase, nil
+}
+
 func (m *Manager) UsedIPCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -259,6 +273,19 @@ func (m *Manager) UsedIPCount() int {
 	for _, r := range m.rooms {
 		n += r.Alloc().UsedCount()
 	}
+	return n
+}
+
+// 关掉所有房间并清掉JSON
+func (m *Manager) DestroyAll() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	n := len(m.rooms)
+	for code, room := range m.rooms {
+		room.removeState(m.dataDir)
+		delete(m.rooms, code)
+	}
+	log.Printf("[SCVLAN][SHUTDOWN] 销毁全部 %d 个房间, 清空 %s", n, m.dataDir)
 	return n
 }
 

@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"scvlan-signaling/internal/room"
+	"time"
 
 	"github.com/gin-gonic/gin"
 )
@@ -103,6 +104,7 @@ func (h *Handler) LeaveRoom(c *gin.Context) {
 type heartbeatReq struct {
 	RoomCode  string `json:"room_code" binding:"required"`
 	VirtualIP string `json:"virtual_ip" binding:"required"`
+	UDPPort   int    `json:"udp_port"`
 }
 
 func (h *Handler) Heartbeat(c *gin.Context) {
@@ -110,8 +112,45 @@ func (h *Handler) Heartbeat(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); bindError(c, err) {
 		return
 	}
-	h.Rooms.Heartbeat(req.RoomCode, req.VirtualIP)
+	h.Rooms.Heartbeat(req.RoomCode, req.VirtualIP, req.UDPPort)
 	c.JSON(http.StatusOK, gin.H{"ok": true})
+}
+
+type mappingEntry struct {
+	Username  string `json:"username"`
+	VirtualIP string `json:"virtual_ip"`
+	RealIP    string `json:"real_ip"`
+}
+
+type mappingResp struct {
+	RoomCode   string                  `json:"room_code"`
+	SubnetBase string                  `json:"subnet_base"`
+	Mapping    map[string]mappingEntry `json:"mapping"`
+	UpdatedAt  time.Time               `json:"updated_at"`
+}
+
+func (h *Handler) Mapping(c *gin.Context) {
+	code := c.Param("room_code")
+	members, err := h.Rooms.ListMembers(code)
+	if err != nil {
+		fail(c, http.StatusNotFound, err.Error())
+		return
+	}
+	subnet, _ := h.Rooms.SubnetOf(code)
+	mapping := make(map[string]mappingEntry, len(members))
+	for _, m := range members {
+		mapping[m.VirtualIP] = mappingEntry{
+			Username:  m.Username,
+			VirtualIP: m.VirtualIP,
+			RealIP:    m.RealIP,
+		}
+	}
+	c.JSON(http.StatusOK, mappingResp{
+		RoomCode:   code,
+		SubnetBase: subnet,
+		Mapping:    mapping,
+		UpdatedAt:  time.Now(),
+	})
 }
 
 func (h *Handler) Health(c *gin.Context) {

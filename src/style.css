@@ -212,3 +212,52 @@ html, body, #app {
   color: var(--text-dim);
   font-size: 12px;
 }
+
+/*端口表格qwq*/
+.port-table { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.port-row { display: grid; grid-template-columns: 90px 1fr 90px 40px; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+.port-row:last-child { border-bottom: none; }
+.port-head { background: var(--bg-3); font-size: 11px; color: var(--text-dim); text-transform: uppercase; letter-spacing: 1px; font-weight: 600; }
+.port-row input { width: 100%; padding: 5px 8px; background: var(--bg-3); border: 1px solid var(--line); border-radius: 4px; color: var(--text); font-size: 12px; outline: none; }
+.port-row input:focus { border-color: var(--accent); }
+.btn-sm { padding: 3px 10px; font-size: 14px; line-height: 1; }
+.port-empty { padding: 16px; text-align: center; color: var(--text-dim); font-size: 12px; }
+
+/*模式切换qwq*/
+.mode-switch { display: flex; gap: 10px; }
+.mode-radio { flex: 1; cursor: pointer; }
+.mode-radio input { display: none; }
+.mode-card {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 14px;
+  background: var(--bg-3);
+  transition: border-color .15s, background .15s;
+}
+.mode-name { font-size: 13px; font-weight: 600; color: var(--text); margin-bottom: 4px; display: flex; align-items: center; gap: 6px; }
+.mode-desc { font-size: 11px; color: var(--text-dim); line-height: 1.5; }
+.mode-radio input:checked + .mode-card {
+  border-color: var(--accent);
+  background: rgba(91, 138, 245, 0.12);
+}
+.badge {
+  font-size: 9px;
+  padding: 1px 6px;
+  background: var(--accent);
+  color: #fff;
+  border-radius: 3px;
+  font-weight: 600;
+  letter-spacing: 0.5px;
+  text-transform: uppercase;
+}
+
+.mode-chip {
+  font-size: 11px;
+  padding: 3px 9px;
+  border-radius: 10px;
+  background: var(--bg-3);
+  border: 1px solid var(--line);
+  color: var(--text-dim);
+  margin-right: 8px;
+  letter-spacing: 0.5px;
+}

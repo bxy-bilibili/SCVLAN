@@ -1,0 +1,14 @@
+{
+  "server_url": "http://localhost:2026",
+  "room_code": "SCVLAN-XXX-XXX",
+  "cache_dir": "./cache",
+  "poll_sec": 5,
+  "listeners": [
+    {
+      "local_port": 25565,
+      "remote_port": 25565,
+      "virtual_ip": "10.1.1.3",
+      "protocol": "tcp"
+    }
+  ]
+}

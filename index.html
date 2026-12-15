@@ -10,6 +10,7 @@
       <div class="topbar">
         <div class="logo">SC<span>VLAN</span></div>
         <div class="right">
+          <span id="current-mode" class="mode-chip">端口监听</span>
           <button id="btn-settings" class="btn">设置</button>
         </div>
       </div>
@@ -34,7 +35,7 @@
             <div class="card-body">
               <div class="row">
                 <label>房间代码</label>
-                <input id="input-join-code" placeholder="SCVLAN-XXX-XXX" maxlength="13" style="font-family: ui-monospace, Menlo, monospace; letter-spacing: 1px;" />
+                <input id="input-join-code" placeholder="SCVLAN-XXX-XXX" maxlength="14" style="font-family: ui-monospace, Menlo, monospace; letter-spacing: 1px;" />
               </div>
               <div class="row">
                 <label>用户名</label>
@@ -59,7 +60,7 @@
                 <div class="item">虚拟IP <b id="display-ip">—</b></div>
                 <div class="item">成员 <b id="display-count">0</b></div>
               </div>
-              <div style="margin-top:16px;display:flex;gap:8px">
+              <div class="btn-row" style="margin-top:16px">
                 <button id="btn-leave" class="btn btn-danger">退出房间</button>
               </div>
             </div>
@@ -75,22 +76,84 @@
 
         <div id="settings-view" style="display:none">
           <div class="card">
-            <div class="card-head">SCVLAN 服务地址</div>
+            <div class="card-head">模式</div>
+            <div class="card-body">
+              <div class="mode-switch">
+                <label class="mode-radio">
+                  <input type="radio" name="mode" value="port_forward" checked />
+                  <div class="mode-card">
+                    <div class="mode-name">端口监听</div>
+                    <div class="mode-desc">只代理指定的本地端口流量, 最简模式</div>
+                  </div>
+                </label>
+                <label class="mode-radio">
+                  <input type="radio" name="mode" value="tun" />
+                  <div class="mode-card">
+                    <div class="mode-name">全局代理 <span class="badge">默认</span></div>
+                    <div class="mode-desc">创建 TUN 虚拟网卡, 自动处理所有流量 (需管理员权限)</div>
+                  </div>
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-head">信令服务</div>
             <div class="card-body">
               <div class="row">
-                <label>信令服务器 URL</label>
+                <label>SCVLAN 服务地址</label>
                 <input id="input-base" placeholder="http://your-server:2026" />
               </div>
               <div style="font-size:11px;color:var(--text-dim);margin-bottom:12px">
-                指向运行 Go 后端的地址，带端口即可。例如 http://192.168.1.100:2026
+                指向运行 Go 后端的地址, 带端口即可。
               </div>
               <div class="btn-row">
-                <button id="btn-save" class="btn btn-primary">保存</button>
+                <button id="btn-save-base" class="btn btn-primary">保存</button>
                 <button id="btn-test" class="btn">测试连接</button>
                 <button id="btn-reset" class="btn">默认</button>
-                <button id="btn-back" class="btn">← 返回</button>
               </div>
             </div>
+          </div>
+
+          <div class="card" id="port-card">
+            <div class="card-head">本地转发端口</div>
+            <div class="card-body">
+              <div style="font-size:11px;color:var(--text-dim);margin-bottom:10px">
+                只有匹配这些本地端口的流量才会进入 SCVLAN 隧道。
+              </div>
+              <div class="port-table">
+                <div class="port-row port-head">
+                  <div class="p-cell p-port">本地端口</div>
+                  <div class="p-cell p-vip">目标虚拟IP</div>
+                  <div class="p-cell p-rport">远端端口</div>
+                  <div class="p-cell p-del"></div>
+                </div>
+                <div id="port-list"></div>
+              </div>
+              <div class="btn-row" style="margin-top:12px">
+                <button id="btn-add-port" class="btn">+ 添加端口</button>
+                <button id="btn-save-ports" class="btn btn-primary">保存并启动</button>
+                <button id="btn-stop-all" class="btn">全部停止</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" id="tun-card" style="display:none">
+            <div class="card-head">TUN 全局代理</div>
+            <div class="card-body">
+              <div style="font-size:11px;color:var(--text-dim);margin-bottom:12px">
+                选择此模式后, 进入房间时会自动创建 TUN 虚拟网卡并处理所有流量。
+                需以管理员权限启动桌面端。退出房间或关闭程序会自动清理。
+              </div>
+              <div style="font-size:12px;color:var(--text)">
+                当前状态: <b id="tun-status" style="color:var(--text-dim)">未启动</b>
+                · 封装 UDP 端口: <b id="tun-udp" style="font-family: ui-monospace, Menlo, monospace">—</b>
+              </div>
+            </div>
+          </div>
+
+          <div class="btn-row">
+            <button id="btn-back" class="btn">← 返回</button>
           </div>
         </div>
       </div>
