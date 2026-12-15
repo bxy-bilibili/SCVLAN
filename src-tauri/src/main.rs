@@ -73,7 +73,7 @@ fn proxy_start(
     remote_port: u16,
     virtual_ip: String,
 ) -> Result<(), String> {
-    state.port_proxy.start_listener(ListenerConfig {
+    state.port_proxy.clone().start_listener(ListenerConfig {
         local_port, remote_port, virtual_ip,
     })
 }
