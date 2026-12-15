@@ -68,8 +68,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev
-      - name: Generate placeholder icons
-        run: python scripts/gen_icons.py
       - run: cargo build --release --target ${{ matrix.target }} --manifest-path src-tauri/Cargo.toml
       - uses: actions/upload-artifact@v4
         with:
