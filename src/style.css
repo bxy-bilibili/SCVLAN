@@ -185,11 +185,6 @@ html, body, #app {
   color: var(--text-dim);
 }
 
-/*设置页qwq*/
-.settings { display: none; }
-body[data-page="settings"] .main-view { display: none; }
-body[data-page="settings"] .settings { display: block; }
-
 /*Toastqwq*/
 .toast {
   position: fixed;
