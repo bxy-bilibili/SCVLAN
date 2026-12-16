@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, UdpSocket};
 use std::str::FromStr;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -18,7 +19,7 @@ pub struct TunState {
     running: Mutex<bool>,
     mapping: Arc<Mutex<HashMap<String, String>>>,
     udp_port: Mutex<u16>,
-    cancel: Mutex<Option<std::sync::mpsc::Sender<()>>>,
+    stop_flag: Arc<AtomicBool>,
 }
 
 impl TunState {
@@ -27,7 +28,7 @@ impl TunState {
             running: Mutex::new(false),
             mapping: Arc::new(Mutex::new(HashMap::new())),
             udp_port: Mutex::new(0),
-            cancel: Mutex::new(None),
+            stop_flag: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -52,17 +53,17 @@ impl TunState {
     }
 
     pub fn stop(&self) {
+        self.stop_flag.store(true, Ordering::SeqCst);
         *self.running.lock().unwrap() = false;
-        if let Some(tx) = self.cancel.lock().unwrap().take() {
-            let _ = tx.send(());
-        }
     }
 
     pub fn start(&self, cfg: TunConfig) -> Result<u16, String> {
         if self.is_running() {
             self.stop();
-            thread::sleep(Duration::from_millis(150));
+            thread::sleep(Duration::from_millis(200));
         }
+
+        self.stop_flag.store(false, Ordering::SeqCst);
 
         let my_ip = Ipv4Addr::from_str(&cfg.my_virtual_ip)
             .map_err(|e| format!("虚拟 IP 解析失败: {}", e))?;
@@ -91,20 +92,16 @@ impl TunState {
 
         *self.running.lock().unwrap() = true;
 
-        let (cancel_tx, cancel_rx) = std::sync::mpsc::channel::<()>();
-        *self.cancel.lock().unwrap() = Some(cancel_tx);
-
         let tun_shared = Arc::new(Mutex::new(tun));
         let udp_s = udp_socket.clone();
         let mapping_state = self.mapping.clone();
-        let cancel_c = cancel_rx;
+        let stop = self.stop_flag.clone();
 
         // TUN → UDP
         let tun_r = tun_shared.clone();
         thread::spawn(move || {
             let mut buf = vec![0u8; 65536];
-            loop {
-                if cancel_c.try_recv().is_ok() { break; }
+            while !stop.load(Ordering::SeqCst) {
                 let mut tun_guard = tun_r.lock().unwrap();
                 let n = match tun_guard.read(&mut buf) {
                     Ok(n) if n > 0 => n,
@@ -132,13 +129,12 @@ impl TunState {
         });
 
         // UDP → TUN
-        let cancel_u = cancel_rx;
+        let stop2 = self.stop_flag.clone();
         let udp_r = udp_socket;
         let tun_w = tun_shared;
         udp_r.set_read_timeout(Some(Duration::from_millis(500))).ok();
         thread::spawn(move || {
-            loop {
-                if cancel_u.try_recv().is_ok() { break; }
+            while !stop2.load(Ordering::SeqCst) {
                 let mut buf = vec![0u8; 65536];
                 let n = match udp_r.recv_from(&mut buf) {
                     Ok((n, _)) if n > 0 => n,

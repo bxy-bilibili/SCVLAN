@@ -55,7 +55,7 @@ impl ProxyState {
 
     pub fn start_listener(self: Arc<Self>, cfg: ListenerConfig) -> Result<(), String> {
         {
-            let mut listeners = self.listeners.lock().unwrap();
+            let listeners = self.listeners.lock().unwrap();
             if listeners.contains_key(&cfg.local_port) {
                 return Err(format!("端口 {} 已经在监听", cfg.local_port));
             }
@@ -124,7 +124,7 @@ impl ProxyState {
     }
 }
 
-fn handle_conn(state: &Arc<ProxyState>, mut local: TcpStream, lc: ListenerConfig) -> Result<(), String> {
+fn handle_conn(state: &Arc<ProxyState>, local: TcpStream, lc: ListenerConfig) -> Result<(), String> {
     local.set_read_timeout(Some(Duration::from_secs(30))).ok();
 
     let real_ip = state.lookup(&lc.virtual_ip)
@@ -136,7 +136,7 @@ fn handle_conn(state: &Arc<ProxyState>, mut local: TcpStream, lc: ListenerConfig
         format!("{}:{}", real_ip, lc.remote_port)
     };
 
-    let mut remote = TcpStream::connect_timeout(
+    let remote = TcpStream::connect_timeout(
         &addr.parse().map_err(|e| format!("解析地址失败: {}", e))?,
         Duration::from_secs(5),
     ).map_err(|e| format!("拨号 {} 失败: {}", addr, e))?;
