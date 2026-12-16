@@ -1,24 +1,24 @@
-# ------ Go ------
+﻿# Go
 scvlan-signaling.exe
 *.exe
 *.test
 *.out
 /vendor/
 
-# ------ Node / Vite ------
+# Node / Vite
 node_modules/
 dist/
 .DS_Store
 
-# ------ Tauri / Rust ------
-src-tauri/target/
+# Tauri / Rust
+target/
 src-tauri/gen/
 *.log
 
-# ------ SCVLAN 运行时数据 ------
+# SCVLAN 运行时数据
 data/rooms/
 *.json.tmp
 
-# ------ IDE ------
+# IDE
 .vscode/
 .idea/
