@@ -1,4 +1,4 @@
-#![windows_subsystem = "windows"]
+// #![windows_subsystem = "windows"]   ← 临时注释掉，方便看 stderr 日志
 
 mod proxy;
 mod tun_proxy;
@@ -57,11 +57,14 @@ fn mode_set(
 
     match new_mode {
         Mode::Tun => {
-            let cfg: TunConfig = serde_json::from_value(
-                tun_cfg.ok_or_else(|| "tun 模式需要配置 (my_virtual_ip / subnet_base / udp_listen_port)".to_string())?,
-            ).map_err(|e| format!("TUN 配置解析失败: {}", e))?;
-            let port = state.tun_proxy.start(cfg)?;
-            state.tun_proxy.set_udp_port(port);
+            if let Some(cfg_val) = tun_cfg {
+                let cfg: TunConfig = serde_json::from_value(cfg_val)
+                    .map_err(|e| format!("TUN 配置解析失败: {}", e))?;
+                if !cfg.my_virtual_ip.is_empty() && cfg.my_virtual_ip != "0.0.0.0" {
+                    let port = state.tun_proxy.start(cfg)?;
+                    state.tun_proxy.set_udp_port(port);
+                }
+            }
         }
         Mode::PortForward => {}
     }

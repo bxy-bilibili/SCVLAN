@@ -118,19 +118,27 @@ async function leaveRoom() {
 }
 
 async function enterRoom() {
-  // 切换 Tauri 模式
-  if (state.isTauri) {
-    if (state.mode === 'tun') {
-      const cfg = {
-        my_virtual_ip: state.virtualIP,
-        subnet_base: state.subnetBase || '10.0.0.',
-        udp_listen_port: 0, // 让 OS 分配
-      };
+  if (state.isTauri && state.mode === 'tun') {
+    const cfg = {
+      my_virtual_ip: state.virtualIP,
+      subnet_base:   state.subnetBase || '10.0.0.',
+      udp_listen_port: 0,
+    };
+    console.log('[SCVLAN-TUN] enterRoom 启动 TUN, cfg=', cfg);
+    try {
       await tauriCmd('mode_set', { mode: 'tun', tun_cfg: cfg });
-      const udpPort = (await tauriCmd('mode_get'))?.udp_port;
-      if (udpPort) state._udpPort = udpPort;
+      const st = await tauriCmd('mode_get');
+      console.log('[SCVLAN-TUN] 启动后状态=', st);
+      if (st?.running) {
+        toast(`TUN 已启动, UDP 端口 ${st.udp_port}`, 'ok');
+        state._udpPort = st.udp_port;
+      } else {
+        toast('TUN 没启动起来 (running=false), 请检查 wintun.dll 和管理员权限', 'error');
+      }
+    } catch (e) {
+      console.error('[SCVLAN-TUN] start failed:', e);
+      toast(`TUN 启动失败: ${e}`, 'error');
     }
-    toast('模式已切换为 ' + (state.mode === 'tun' ? '全局代理 (TUN)' : '端口监听'), 'ok');
   }
 
   showPage('room');

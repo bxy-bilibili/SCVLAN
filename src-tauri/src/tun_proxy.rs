@@ -66,20 +66,32 @@ impl TunState {
         self.stop_flag.store(false, Ordering::SeqCst);
 
         let my_ip = Ipv4Addr::from_str(&cfg.my_virtual_ip)
-            .map_err(|e| format!("虚拟 IP 解析失败: {}", e))?;
+            .map_err(|e| format!("虚拟 IP 解析失败 '{}': {}", cfg.my_virtual_ip, e))?;
 
         let prefix = if cfg.subnet_base.starts_with("10.") { 16 } else { 24 };
         let mask = prefix_to_mask(prefix);
+
+        eprintln!("[SCVLAN-TUN] 尝试创建 Wintun: ip={} mask={}/{} (需要管理员权限 + wintun.dll)", my_ip, cfg.subnet_base, prefix);
 
         let tun = tun::create(
             tun::Configuration::default()
                 .address(my_ip)
                 .netmask(mask)
                 .up(),
-        ).map_err(|e| format!("创建 TUN 失败 (可能需要管理员权限): {}", e))?;
+        ).map_err(|e| {
+            let msg = e.to_string();
+            eprintln!("[SCVLAN-TUN] 创建失败: {}", msg);
+            if msg.to_lowercase().contains("wintun") || msg.to_lowercase().contains("dll") {
+                return format!("创建 TUN 失败: {} (请把 wintun.dll 放到 scvlan.exe 同目录)", msg);
+            }
+            if msg.to_lowercase().contains("access") || msg.to_lowercase().contains("denied") {
+                return format!("创建 TUN 失败: {} (请用管理员身份运行 scvlan.exe)", msg);
+            }
+            format!("创建 TUN 失败: {}", msg)
+        })?;
 
         let tun_name = tun.name().map_err(|e| format!("get name: {}", e))?;
-        println!("[SCVLAN-TUN] 创建成功 name={} ip={}", tun_name, my_ip);
+        eprintln!("[SCVLAN-TUN] ✅ 创建成功 name={} ip={} mask=/{}", tun_name, my_ip, prefix);
 
         let bind_addr = format!("[::]:{}", cfg.udp_listen_port);
         let udp_socket = Arc::new(
