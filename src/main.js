@@ -14,11 +14,12 @@ const state = {
   virtualIP: '',
   subnetBase: '',
   ports: JSON.parse(localStorage.getItem(LS_PORTS) || '[]'),
-  mode: localStorage.getItem(LS_MODE) || 'port_forward',
+  mode: localStorage.getItem(LS_MODE) || 'tun',
+  _udpPort: 0,
   memberTimer: null,
   heartbeatTimer: null,
   mappingTimer: null,
-  isTauri: !!window.__TAURI__,
+  isTauri: !!(window.__TAURI_INTERNALS__ || window.__TAURI__),
 };
 
 const $ = (id) => document.getElementById(id);
@@ -27,6 +28,12 @@ async function tauriCmd(cmd, args = {}) {
   if (!state.isTauri) return null;
   try { return await invoke(cmd, args); }
   catch (e) { console.warn('[tauri]', cmd, e); return null; }
+}
+
+// 失败会抛出的调用, 用来把错误显示到界面 qwq
+async function invokeStrict(cmd, args = {}) {
+  if (!state.isTauri) throw new Error('当前不在桌面客户端中');
+  return await invoke(cmd, args);
 }
 
 const api = {
@@ -114,43 +121,51 @@ async function leaveRoom() {
   await tauriCmd('proxy_stop_all');
   await tauriCmd('mode_set', { mode: state.mode }); // 停掉 TUN
   state.roomCode = state.virtualIP = state.subnetBase = '';
+  state._udpPort = 0;
   showPage('home');
 }
 
-async function enterRoom() {
-  if (state.isTauri && state.mode === 'tun') {
-    const cfg = {
-      my_virtual_ip: state.virtualIP,
-      subnet_base:   state.subnetBase || '10.0.0.',
-      udp_listen_port: 0,
-    };
-    console.log('[SCVLAN-TUN] enterRoom 启动 TUN, cfg=', cfg);
-    try {
-      await tauriCmd('mode_set', { mode: 'tun', tun_cfg: cfg });
-      const st = await tauriCmd('mode_get');
-      console.log('[SCVLAN-TUN] 启动后状态=', st);
-      if (st?.running) {
-        toast(`TUN 已启动, UDP 端口 ${st.udp_port}`, 'ok');
-        state._udpPort = st.udp_port;
-      } else {
-        toast('TUN 没启动起来 (running=false), 请检查 wintun.dll 和管理员权限', 'error');
-      }
-    } catch (e) {
-      console.error('[SCVLAN-TUN] start failed:', e);
-      toast(`TUN 启动失败: ${e}`, 'error');
+// 启动 TUN 全局代理并登记 UDP 端口 qwq
+async function startTun() {
+  const cfg = {
+    my_virtual_ip: state.virtualIP,
+    subnet_base:   state.subnetBase || '10.0.0.',
+    udp_listen_port: 0,
+  };
+  try {
+    await invokeStrict('mode_set', { mode: 'tun', tun_cfg: cfg });
+    const st = await tauriCmd('mode_get');
+    if (st && st.running && st.udp_port) {
+      state._udpPort = st.udp_port;
+      toast(`全局代理已启动 (UDP ${st.udp_port})`, 'ok');
+      await doHeartbeat();      // 立刻登记 UDP 端口
+      await syncMapping();      // 立刻拉一次对端信息
+      return true;
     }
+    toast('TUN 没启动起来, 请确认管理员权限 + wintun.dll 在 exe 同目录', 'error');
+  } catch (e) {
+    toast(`TUN 启动失败: ${e}`, 'error');
   }
+  return false;
+}
 
+async function enterRoom() {
   showPage('room');
   $('copy-code').textContent = state.roomCode;
   $('display-ip').textContent = state.virtualIP;
+  updateTopbar();
+  state._udpPort = 0;
+
   refreshMembers();
   state.memberTimer    = setInterval(refreshMembers, 3000);
-  state.heartbeatTimer = setInterval(doHeartbeat, 15000);
-  state.mappingTimer   = setInterval(syncMapping, 5000);
+  state.heartbeatTimer = setInterval(doHeartbeat, 5000);
+  state.mappingTimer   = setInterval(syncMapping, 3000);
+  doHeartbeat();
   syncMapping();
 
-  updateTopbar();
+  if (state.isTauri && state.virtualIP && state.mode === 'tun') {
+    await startTun();
+  }
 }
 
 async function doHeartbeat() {
@@ -168,10 +183,15 @@ async function syncMapping() {
     const d = await api.get('/api/room/' + encodeURIComponent(state.roomCode) + '/mapping');
     state.subnetBase = d.subnet_base || state.subnetBase;
     const flat = {};
+    const peers = {};
     Object.values(d.mapping || {}).forEach(e => {
-      if (e.virtual_ip && e.real_ip) flat[e.virtual_ip] = e.real_ip;
+      if (e.virtual_ip && e.real_ip) {
+        flat[e.virtual_ip] = e.real_ip;
+        peers[e.virtual_ip] = { real_ip: e.real_ip, udp_port: e.udp_port || 0 };
+      }
     });
     await tauriCmd('proxy_sync', { mapping_json: JSON.stringify(flat) });
+    await tauriCmd('tun_sync', { mapping_json: JSON.stringify(peers) });
   } catch {}
 }
 
@@ -347,12 +367,13 @@ document.addEventListener('change', async (e) => {
 
     // 如果已经在房间, 立即应用
     if (state.roomCode && state.isTauri) {
-      const cfg = newMode === 'tun' ? {
-        my_virtual_ip: state.virtualIP,
-        subnet_base: state.subnetBase || '10.0.0.',
-        udp_listen_port: 0,
-      } : undefined;
-      await tauriCmd('mode_set', { mode: newMode, tun_cfg: cfg });
+      if (newMode === 'tun') {
+        await startTun();
+      } else {
+        await tauriCmd('mode_set', { mode: 'port_forward' });
+        state._udpPort = 0;
+        doHeartbeat();
+      }
       refreshListenerCount();
     }
   }

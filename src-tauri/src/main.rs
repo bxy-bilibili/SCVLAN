@@ -1,10 +1,10 @@
-// #![windows_subsystem = "windows"]   ← 临时注释掉，方便看 stderr 日志
+#![windows_subsystem = "windows"]
 
 mod proxy;
 mod tun_proxy;
 
 use proxy::{ListenerConfig, ListenerInfo, ProxyState};
-use tun_proxy::{TunConfig, TunState};
+use tun_proxy::{PeerInfo, TunConfig, TunState};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -35,10 +35,15 @@ fn mode_get(state: tauri::State<'_, AppState>) -> ModeStatus {
         Mode::PortForward => (true, 0u16),
         Mode::Tun => (state.tun_proxy.is_running(), state.tun_proxy.udp_port()),
     };
-    ModeStatus { mode, running, udp_port, tun_name: None }
+    ModeStatus {
+        mode,
+        running,
+        udp_port,
+        tun_name: state.tun_proxy.tun_name(),
+    }
 }
 
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 fn mode_set(
     state: tauri::State<'_, AppState>,
     mode: String,
@@ -52,26 +57,22 @@ fn mode_set(
 
     state.port_proxy.stop_all();
     state.tun_proxy.stop();
-
     *state.mode.lock().unwrap() = new_mode;
 
-    match new_mode {
-        Mode::Tun => {
-            if let Some(cfg_val) = tun_cfg {
-                let cfg: TunConfig = serde_json::from_value(cfg_val)
-                    .map_err(|e| format!("TUN 配置解析失败: {}", e))?;
-                if !cfg.my_virtual_ip.is_empty() && cfg.my_virtual_ip != "0.0.0.0" {
-                    let port = state.tun_proxy.start(cfg)?;
-                    state.tun_proxy.set_udp_port(port);
-                }
+    if new_mode == Mode::Tun {
+        if let Some(cfg_val) = tun_cfg {
+            let cfg: TunConfig = serde_json::from_value(cfg_val)
+                .map_err(|e| format!("TUN 配置解析失败: {}", e))?;
+            if !cfg.my_virtual_ip.is_empty() && cfg.my_virtual_ip != "0.0.0.0" {
+                let port = state.tun_proxy.start(cfg)?;
+                state.tun_proxy.set_udp_port(port);
             }
         }
-        Mode::PortForward => {}
     }
     Ok(())
 }
 
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 fn proxy_start(
     state: tauri::State<'_, AppState>,
     local_port: u16,
@@ -82,7 +83,7 @@ fn proxy_start(
         local_port, remote_port, virtual_ip,
     })
 }
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 fn proxy_stop(state: tauri::State<'_, AppState>, local_port: u16) -> bool {
     state.port_proxy.stop_listener(local_port)
 }
@@ -95,30 +96,39 @@ fn proxy_list(state: tauri::State<'_, AppState>) -> Vec<ListenerInfo> {
     state.port_proxy.list_listeners()
 }
 
-#[tauri::command]
+#[tauri::command(rename_all = "snake_case")]
 fn proxy_sync(state: tauri::State<'_, AppState>, mapping_json: String) -> Result<(), String> {
-    let m: std::collections::HashMap<String, String> =
-        serde_json::from_str(&mapping_json).map_err(|e| format!("解析失败: {}", e))?;
-    state.port_proxy.update_mapping(&mapping_json).ok();
+    state
+        .port_proxy
+        .update_mapping(&mapping_json)
+        .map_err(|e| format!("解析映射失败: {}", e))
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn tun_sync(state: tauri::State<'_, AppState>, mapping_json: String) -> Result<(), String> {
+    let m: std::collections::HashMap<String, PeerInfo> =
+        serde_json::from_str(&mapping_json).map_err(|e| format!("解析映射失败: {}", e))?;
     state.tun_proxy.update_mapping(m);
     Ok(())
 }
+
 #[tauri::command]
-fn proxy_mappings(state: tauri::State<'_, AppState>) -> std::collections::HashMap<String, String> {
+fn proxy_mappings(state: tauri::State<'_, AppState>) -> std::collections::HashMap<String, PeerInfo> {
     state.tun_proxy.list_mappings()
 }
 
 //Tauri入口qwq
 fn main() {
     let port = Arc::new(ProxyState::new());
-    let tun  = Arc::new(TunState::new());
+    let tun = Arc::new(TunState::new());
+    let app_state = AppState {
+        port_proxy: port,
+        tun_proxy: tun,
+        mode: std::sync::Mutex::new(Mode::PortForward),
+    };
 
     tauri::Builder::default()
-        .manage(AppState {
-            port_proxy: port,
-            tun_proxy:  tun,
-            mode:       std::sync::Mutex::new(Mode::PortForward),
-        })
+        .manage(app_state)
         .invoke_handler(tauri::generate_handler![
             mode_get,
             mode_set,
@@ -127,6 +137,7 @@ fn main() {
             proxy_stop_all,
             proxy_list,
             proxy_sync,
+            tun_sync,
             proxy_mappings,
         ])
         .on_window_event(|window, event| {
