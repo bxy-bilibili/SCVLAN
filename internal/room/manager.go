@@ -191,7 +191,15 @@ func (m *Manager) LeaveRoom(roomCode, virtualIP string) error {
 	return nil
 }
 
-func (m *Manager) Heartbeat(roomCode, virtualIP string, udpPort int) {
+type HeartbeatInfo struct {
+	UDPPort    int
+	IPv6       string
+	HasIPv6    bool
+	PublicIP   string
+	PublicPort int
+}
+
+func (m *Manager) Heartbeat(roomCode, virtualIP string, info HeartbeatInfo) {
 	roomCode = strings.ToUpper(strings.TrimSpace(roomCode))
 	virtualIP = strings.TrimSpace(virtualIP)
 	if roomCode == "" || virtualIP == "" {
@@ -207,8 +215,18 @@ func (m *Manager) Heartbeat(roomCode, virtualIP string, udpPort int) {
 	}
 	if mem, ok := room.members[virtualIP]; ok {
 		mem.LastSeen = time.Now()
-		if udpPort > 0 {
-			mem.UDPPort = udpPort
+		if info.UDPPort > 0 {
+			mem.UDPPort = info.UDPPort
+		}
+		mem.HasIPv6 = info.HasIPv6
+		if info.IPv6 != "" {
+			mem.IPv6 = info.IPv6
+		}
+		if info.PublicIP != "" {
+			mem.PublicIP = info.PublicIP
+		}
+		if info.PublicPort > 0 {
+			mem.PublicPort = info.PublicPort
 		}
 	}
 }
@@ -253,6 +271,19 @@ func (m *Manager) RoomsCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return len(m.rooms)
+}
+
+func (m *Manager) HasMember(roomCode, virtualIP string) bool {
+	roomCode = strings.ToUpper(strings.TrimSpace(roomCode))
+	virtualIP = strings.TrimSpace(virtualIP)
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	room, ok := m.rooms[roomCode]
+	if !ok {
+		return false
+	}
+	_, exist := room.members[virtualIP]
+	return exist
 }
 
 func (m *Manager) SubnetOf(roomCode string) (string, error) {

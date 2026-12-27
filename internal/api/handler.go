@@ -2,6 +2,7 @@ package api
 
 import (
 	"net/http"
+	"scvlan-signaling/internal/relay"
 	"scvlan-signaling/internal/room"
 	"time"
 
@@ -9,7 +10,10 @@ import (
 )
 
 type Handler struct {
-	Rooms *room.Manager
+	Rooms        *room.Manager
+	Relay        *relay.Hub
+	RelayMode    string
+	RelayUDPPort int
 }
 
 func NewHandler(rooms *room.Manager) *Handler {
@@ -102,9 +106,13 @@ func (h *Handler) LeaveRoom(c *gin.Context) {
 }
 
 type heartbeatReq struct {
-	RoomCode  string `json:"room_code" binding:"required"`
-	VirtualIP string `json:"virtual_ip" binding:"required"`
-	UDPPort   int    `json:"udp_port"`
+	RoomCode   string `json:"room_code" binding:"required"`
+	VirtualIP  string `json:"virtual_ip" binding:"required"`
+	UDPPort    int    `json:"udp_port"`
+	IPv6       string `json:"ipv6"`
+	HasIPv6    bool   `json:"has_ipv6"`
+	PublicIP   string `json:"public_ip"`
+	PublicPort int    `json:"public_port"`
 }
 
 func (h *Handler) Heartbeat(c *gin.Context) {
@@ -112,15 +120,25 @@ func (h *Handler) Heartbeat(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); bindError(c, err) {
 		return
 	}
-	h.Rooms.Heartbeat(req.RoomCode, req.VirtualIP, req.UDPPort)
+	h.Rooms.Heartbeat(req.RoomCode, req.VirtualIP, room.HeartbeatInfo{
+		UDPPort:    req.UDPPort,
+		IPv6:       req.IPv6,
+		HasIPv6:    req.HasIPv6,
+		PublicIP:   req.PublicIP,
+		PublicPort: req.PublicPort,
+	})
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
 type mappingEntry struct {
-	Username  string `json:"username"`
-	VirtualIP string `json:"virtual_ip"`
-	RealIP    string `json:"real_ip"`
-	UDPPort   int    `json:"udp_port"`
+	Username   string `json:"username"`
+	VirtualIP  string `json:"virtual_ip"`
+	RealIP     string `json:"real_ip"`
+	UDPPort    int    `json:"udp_port"`
+	IPv6       string `json:"ipv6"`
+	HasIPv6    bool   `json:"has_ipv6"`
+	PublicIP   string `json:"public_ip"`
+	PublicPort int    `json:"public_port"`
 }
 
 type mappingResp struct {
@@ -141,10 +159,14 @@ func (h *Handler) Mapping(c *gin.Context) {
 	mapping := make(map[string]mappingEntry, len(members))
 	for _, m := range members {
 		mapping[m.VirtualIP] = mappingEntry{
-			Username:  m.Username,
-			VirtualIP: m.VirtualIP,
-			RealIP:    m.RealIP,
-			UDPPort:   m.UDPPort,
+			Username:   m.Username,
+			VirtualIP:  m.VirtualIP,
+			RealIP:     m.RealIP,
+			UDPPort:    m.UDPPort,
+			IPv6:       m.IPv6,
+			HasIPv6:    m.HasIPv6,
+			PublicIP:   m.PublicIP,
+			PublicPort: m.PublicPort,
 		}
 	}
 	c.JSON(http.StatusOK, mappingResp{

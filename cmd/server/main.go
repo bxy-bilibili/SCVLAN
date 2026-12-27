@@ -9,7 +9,10 @@ import (
 	"os/signal"
 	"path/filepath"
 	"scvlan-signaling/internal/api"
+	"scvlan-signaling/internal/config"
+	"scvlan-signaling/internal/relay"
 	"scvlan-signaling/internal/room"
+	"scvlan-signaling/internal/stun"
 	"strings"
 	"syscall"
 	"time"
@@ -47,7 +50,22 @@ func main() {
 	}))
 	engine.Use(gin.Recovery())
 
+	cfg := config.Load()
+	hub := relay.NewHub()
+	var udpRelay *relay.UDPServer
+	if cfg.RelayMode == "udp" {
+		srv, err := relay.StartUDP(cfg.UDPPort, rooms.HasMember)
+		if err != nil {
+			log.Printf("[SCVLAN][RELAY][WARN] UDP 中转启动失败 :%d: %v", cfg.UDPPort, err)
+		} else {
+			udpRelay = srv
+			log.Printf("[SCVLAN][RELAY] UDP 中转监听 :%d", cfg.UDPPort)
+		}
+	} else {
+		log.Printf("[SCVLAN][RELAY] HTTP 中转已启用 /api/relay/*")
+	}
 	h := api.NewHandler(rooms)
+	h.SetRelay(hub, cfg.RelayMode, cfg.UDPPort)
 	api.Register(engine, h)
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -59,6 +77,11 @@ func main() {
 
 	addr := ":2026"
 	srv := &http.Server{Addr: addr, Handler: engine}
+
+	stunConns, err := stun.ListenAndServe("2026")
+	if err != nil {
+		log.Printf("[SCVLAN][STUN][WARN] 启动失败: %v", err)
+	}
 
 	go func() {
 		log.Printf("[SCVLAN] signaling on %s", addr)
@@ -88,6 +111,12 @@ func main() {
 		log.Printf("[SCVLAN] HTTP shutdown 异常: %v", err)
 	}
 
+	for _, c := range stunConns {
+		_ = c.Close()
+	}
+	if udpRelay != nil {
+		udpRelay.Close()
+	}
 	rooms.DestroyAll()
 	log.Printf("[SCVLAN] 已退出 拜拜")
 }

@@ -261,3 +261,31 @@ html, body, #app {
   margin-right: 8px;
   letter-spacing: 0.5px;
 }
+
+/*弹窗qwq*/
+.modal-mask {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.55);
+  display: none;
+  align-items: center;
+  justify-content: center;
+  z-index: 10000;
+}
+.modal-mask.show { display: flex; }
+.modal-card {
+  width: 320px;
+  padding: 20px;
+  background: var(--bg-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.modal-text {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text);
+  text-align: center;
+}

@@ -16,9 +16,21 @@ const state = {
   ports: JSON.parse(localStorage.getItem(LS_PORTS) || '[]'),
   mode: localStorage.getItem(LS_MODE) || 'tun',
   _udpPort: 0,
+  hasIPv6: false,
+  ipv6: '',
+  publicIP: '',
+  publicPort: 0,
   memberTimer: null,
   heartbeatTimer: null,
   mappingTimer: null,
+  linksTimer: null,
+  _meshReady: false,
+  _kickPending: false,
+  relayMode: '',
+  relayUDPPort: 0,
+  _relayActive: false,
+  _relayAbort: null,
+  _relayNotified: false,
   isTauri: !!(window.__TAURI_INTERNALS__ || window.__TAURI__),
 };
 
@@ -72,8 +84,8 @@ function showPage(name) {
   stopTimers();
 }
 function stopTimers() {
-  [state.memberTimer, state.heartbeatTimer, state.mappingTimer].forEach(clearInterval);
-  state.memberTimer = state.heartbeatTimer = state.mappingTimer = null;
+  [state.memberTimer, state.heartbeatTimer, state.mappingTimer, state.linksTimer].forEach(clearInterval);
+  state.memberTimer = state.heartbeatTimer = state.mappingTimer = state.linksTimer = null;
 }
 
 async function createRoom() {
@@ -110,7 +122,16 @@ async function joinRoom() {
   } catch (e) { toast(e.message, 'error'); }
 }
 
+function stopHttpRelay() {
+  state._relayActive = false;
+  if (state._relayAbort) {
+    try { state._relayAbort.abort(); } catch {}
+    state._relayAbort = null;
+  }
+}
+
 async function leaveRoom() {
+  stopHttpRelay();
   stopTimers();
   if (state.roomCode) {
     await api.post('/api/room/leave', {
@@ -122,23 +143,81 @@ async function leaveRoom() {
   await tauriCmd('mode_set', { mode: state.mode }); // 停掉 TUN
   state.roomCode = state.virtualIP = state.subnetBase = '';
   state._udpPort = 0;
+  state.hasIPv6 = false;
+  state.ipv6 = '';
+  state.publicIP = '';
+  state.publicPort = 0;
+  state._meshReady = false;
+  state.relayMode = '';
+  state.relayUDPPort = 0;
+  state._relayNotified = false;
   showPage('home');
+}
+
+// 虚拟网关固定为房间网段的 .1 qwq
+function gatewayIP() {
+  if (!state.subnetBase) return '—';
+  const b = state.subnetBase.endsWith('.') ? state.subnetBase : state.subnetBase + '.';
+  return b + '1';
+}
+
+// 服务端 STUN 的 UDP 地址 (跟 HTTP 同端口)
+function stunAddr() {
+  try {
+    const u = new URL(state.baseURL);
+    return `${u.hostname}:${u.port || '2026'}`;
+  } catch { return 'localhost:2026'; }
+}
+
+// 探测本机 IPv6 + 公网映射 qwq
+async function netProbe() {
+  const p = await tauriCmd('net_probe', { server_addr: stunAddr() });
+  if (p) {
+    state.hasIPv6 = !!p.has_ipv6;
+    state.ipv6 = p.ipv6 || '';
+    state.publicIP = p.public_ip || '';
+    state.publicPort = p.public_port || 0;
+  }
+}
+
+function relayUdpAddr() {
+  try {
+    const u = new URL(state.baseURL);
+    return `${u.hostname}:${state.relayUDPPort}`;
+  } catch { return ''; }
 }
 
 // 启动 TUN 全局代理并登记 UDP 端口 qwq
 async function startTun() {
+  state._meshReady = false;
+  state._relayNotified = false;
+  let relay = null;
+  try {
+    const ri = await api.get('/api/relay/info');
+    state.relayMode = ri.mode || '';
+    state.relayUDPPort = ri.udp_port || 0;
+    if (ri.mode === 'http') relay = { mode: 'http' };
+    else if (ri.mode === 'udp' && ri.udp_port) relay = { mode: 'udp', udp_port: ri.udp_port, server_addr: relayUdpAddr() };
+  } catch { state.relayMode = ''; }
   const cfg = {
     my_virtual_ip: state.virtualIP,
     subnet_base:   state.subnetBase || '10.0.0.',
     udp_listen_port: 0,
+    stun_server: stunAddr(),
+    room_code: state.roomCode,
+    relay,
   };
   try {
     await invokeStrict('mode_set', { mode: 'tun', tun_cfg: cfg });
     const st = await tauriCmd('mode_get');
     if (st && st.running && st.udp_port) {
       state._udpPort = st.udp_port;
+      state.hasIPv6 = !!st.has_ipv6;
+      state.ipv6 = st.ipv6 || '';
+      state.publicIP = st.public_ip || '';
+      state.publicPort = st.public_port || 0;
       toast(`全局代理已启动 (UDP ${st.udp_port})`, 'ok');
-      await doHeartbeat();      // 立刻登记 UDP 端口
+      await doHeartbeat();      // 立刻登记 UDP 端口/地址信息
       await syncMapping();      // 立刻拉一次对端信息
       return true;
     }
@@ -153,18 +232,27 @@ async function enterRoom() {
   showPage('room');
   $('copy-code').textContent = state.roomCode;
   $('display-ip').textContent = state.virtualIP;
+  $('display-gw').textContent = gatewayIP();
+  $('mesh-status').textContent = state.mode === 'tun' ? '等待连接' : '进程代理';
   updateTopbar();
   state._udpPort = 0;
+  state._meshReady = false;
+  state._relayNotified = false;
 
   refreshMembers();
   state.memberTimer    = setInterval(refreshMembers, 3000);
   state.heartbeatTimer = setInterval(doHeartbeat, 5000);
   state.mappingTimer   = setInterval(syncMapping, 3000);
-  doHeartbeat();
-  syncMapping();
+  state.linksTimer     = setInterval(pollLinks, 1000);
+
+  await netProbe();
+  await doHeartbeat();
+  await syncMapping();
 
   if (state.isTauri && state.virtualIP && state.mode === 'tun') {
     await startTun();
+  } else {
+    doHeartbeat();
   }
 }
 
@@ -174,6 +262,10 @@ async function doHeartbeat() {
     room_code: state.roomCode,
     virtual_ip: state.virtualIP,
     udp_port: state._udpPort || 0,
+    ipv6: state.ipv6 || '',
+    has_ipv6: !!state.hasIPv6,
+    public_ip: state.publicIP || '',
+    public_port: state.publicPort || 0,
   }).catch(() => {});
 }
 
@@ -182,17 +274,127 @@ async function syncMapping() {
   try {
     const d = await api.get('/api/room/' + encodeURIComponent(state.roomCode) + '/mapping');
     state.subnetBase = d.subnet_base || state.subnetBase;
+    if ($('display-gw')) $('display-gw').textContent = gatewayIP();
     const flat = {};
     const peers = {};
     Object.values(d.mapping || {}).forEach(e => {
       if (e.virtual_ip && e.real_ip) {
         flat[e.virtual_ip] = e.real_ip;
-        peers[e.virtual_ip] = { real_ip: e.real_ip, udp_port: e.udp_port || 0 };
+        peers[e.virtual_ip] = {
+          real_ip: e.real_ip,
+          udp_port: e.udp_port || 0,
+          ipv6: e.ipv6 || '',
+          has_ipv6: !!e.has_ipv6,
+          public_ip: e.public_ip || '',
+          public_port: e.public_port || 0,
+        };
       }
     });
     await tauriCmd('proxy_sync', { mapping_json: JSON.stringify(flat) });
     await tauriCmd('tun_sync', { mapping_json: JSON.stringify(peers) });
   } catch {}
+}
+
+function ipNum(ip) {
+  return String(ip).split('.').reduce((n, p) => n * 256 + (+p || 0), 0);
+}
+
+// 轮询链路状态: 全通提示成功, 打洞失败踢自己 qwq
+async function pollLinks() {
+  if (!state.roomCode || state.mode !== 'tun' || state._kickPending) return;
+  const links = await tauriCmd('tun_links');
+  if (!Array.isArray(links)) return;
+  const failed = links.find(l => l.state === 'failed');
+  if (failed) {
+    const peerV6 = !!failed.peer_has_ipv6;
+    // 自己没v6且打洞失败 → 自己退出; 双方都有v6还失败 → 虚拟IP大的那侧退出
+    const shouldKick = !state.hasIPv6 || (peerV6 && ipNum(state.virtualIP) > ipNum(failed.virtual_ip));
+    if (shouldKick) {
+      await kickSelf();
+      return;
+    }
+  }
+  const el = $('mesh-status');
+  const usingRelay = links.some(l => l.state === 'established' && l.mode === 'relay');
+  if (usingRelay) startHttpRelay();
+  if (links.length > 0 && links.every(l => l.state === 'established')) {
+    if (usingRelay) {
+      if (el) el.textContent = '正在使用服务端流量转发，请注意流量使用';
+      if (!state._relayNotified) {
+        state._relayNotified = true;
+        state._meshReady = true;
+        toast('正在使用服务端流量转发，请注意流量使用', 'ok');
+      }
+    } else {
+      if (el) el.textContent = '稳定连接已建立，已开启全局代理';
+      if (!state._meshReady) {
+        state._meshReady = true;
+        toast('稳定连接已建立，已开启全局代理', 'ok');
+      }
+    }
+  } else {
+    state._meshReady = false;
+    if (el) el.textContent = links.length ? '正在建立稳定连接…' : '等待其他成员加入';
+  }
+}
+
+// HTTP 长轮询中转: 打洞失败后兜底转发 qwq
+function startHttpRelay() {
+  if (state._relayActive || state.relayMode !== 'http' || !state.roomCode) return;
+  state._relayActive = true;
+  const room = state.roomCode, vip = state.virtualIP;
+  (async () => {
+    while (state._relayActive && state.roomCode === room) {
+      let packets = null;
+      try { packets = await invokeStrict('tun_relay_drain'); } catch {}
+      if (Array.isArray(packets) && packets.length) {
+        try {
+          await api.post('/api/relay/push', { room_code: room, virtual_ip: vip, packets });
+        } catch {
+          await new Promise(r => setTimeout(r, 400));
+        }
+        continue;
+      }
+      await new Promise(r => setTimeout(r, 25));
+    }
+  })();
+  (async () => {
+    while (state._relayActive && state.roomCode === room) {
+      const ac = new AbortController();
+      state._relayAbort = ac;
+      try {
+        const u = api.url(`/api/relay/poll?room_code=${encodeURIComponent(room)}&virtual_ip=${encodeURIComponent(vip)}&timeout=15000`);
+        const r = await fetch(u, { signal: ac.signal });
+        if (!r.ok) throw new Error('relay poll ' + r.status);
+        const d = await r.json().catch(() => ({}));
+        if (d && Array.isArray(d.packets) && d.packets.length) {
+          try { await invokeStrict('tun_relay_inject', { packets: d.packets }); } catch {}
+        }
+      } catch {
+        if (!state._relayActive || state.roomCode !== room) break;
+        await new Promise(r => setTimeout(r, 800));
+      }
+    }
+  })();
+}
+
+async function kickSelf() {
+  if (state._kickPending) return;
+  state._kickPending = true;
+  try {
+    await leaveRoom();
+  } finally {
+    state._kickPending = false;
+  }
+  showModal('无法将您加入组网，请使用进程代理。');
+}
+
+function showModal(msg) {
+  $('modal-text').textContent = msg;
+  $('modal-mask').classList.add('show');
+}
+function hideModal() {
+  $('modal-mask').classList.remove('show');
 }
 
 async function refreshMembers() {
@@ -327,6 +529,7 @@ document.addEventListener('click', async (e) => {
   if (id === 'btn-leave')    leaveRoom();
   if (id === 'btn-settings') openSettings();
   if (id === 'btn-back')     showPage('home');
+  if (id === 'btn-modal-ok') hideModal();
 
   if (id === 'btn-save-base') saveBase();
   if (id === 'btn-test')     testConnection();

@@ -58,7 +58,9 @@
               </div>
               <div class="room-info">
                 <div class="item">虚拟IP <b id="display-ip">—</b></div>
+                <div class="item">虚拟网关 <b id="display-gw">—</b></div>
                 <div class="item">成员 <b id="display-count">0</b></div>
+                <div class="item">连接 <b id="mesh-status">—</b></div>
               </div>
               <div class="btn-row" style="margin-top:16px">
                 <button id="btn-leave" class="btn btn-danger">退出房间</button>
@@ -159,6 +161,13 @@
       </div>
 
       <div class="toast" id="toast"></div>
+
+      <div class="modal-mask" id="modal-mask">
+        <div class="modal-card">
+          <div class="modal-text" id="modal-text"></div>
+          <button id="btn-modal-ok" class="btn btn-primary">确定</button>
+        </div>
+      </div>
     </div>
 
     <script type="module" src="/src/main.js"></script>

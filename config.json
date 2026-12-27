@@ -1,0 +1,4 @@
+{
+  "relay_mode": "http",
+  "udp_port": 20260
+}

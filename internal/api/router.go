@@ -22,6 +22,9 @@ func Register(engine *gin.Engine, h *Handler) {
 		api.GET("/room/:room_code/mapping", h.Mapping)
 		api.POST("/room/leave", h.LeaveRoom)
 		api.POST("/room/heartbeat", h.Heartbeat)
+		api.GET("/relay/info", h.RelayInfo)
+		api.POST("/relay/push", h.RelayPush)
+		api.GET("/relay/poll", h.RelayPoll)
 	}
 
 	engine.GET("/health", h.Health)

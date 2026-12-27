@@ -4,7 +4,7 @@ mod proxy;
 mod tun_proxy;
 
 use proxy::{ListenerConfig, ListenerInfo, ProxyState};
-use tun_proxy::{PeerInfo, TunConfig, TunState};
+use tun_proxy::{LinkStatus, NetProbe, PeerInfo, TunConfig, TunState};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize)]
@@ -20,6 +20,10 @@ pub struct ModeStatus {
     pub running: bool,
     pub udp_port: u16,
     pub tun_name: Option<String>,
+    pub has_ipv6: bool,
+    pub ipv6: String,
+    pub public_ip: String,
+    pub public_port: u16,
 }
 
 struct AppState {
@@ -35,12 +39,51 @@ fn mode_get(state: tauri::State<'_, AppState>) -> ModeStatus {
         Mode::PortForward => (true, 0u16),
         Mode::Tun => (state.tun_proxy.is_running(), state.tun_proxy.udp_port()),
     };
+    let (has_ipv6, ipv6, public_ip, public_port) = state.tun_proxy.net_info();
     ModeStatus {
         mode,
         running,
         udp_port,
         tun_name: state.tun_proxy.tun_name(),
+        has_ipv6,
+        ipv6,
+        public_ip,
+        public_port,
     }
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn net_probe(server_addr: String) -> NetProbe {
+    tun_proxy::net_probe(&server_addr)
+}
+
+#[tauri::command]
+fn tun_links(state: tauri::State<'_, AppState>) -> Vec<LinkStatus> {
+    state.tun_proxy.links_status()
+}
+
+#[tauri::command]
+fn tun_relay_drain(state: tauri::State<'_, AppState>) -> Vec<String> {
+    state
+        .tun_proxy
+        .relay_drain(64)
+        .iter()
+        .map(|p| tun_proxy::b64_encode(p))
+        .collect()
+}
+
+#[tauri::command(rename_all = "snake_case")]
+fn tun_relay_inject(
+    state: tauri::State<'_, AppState>,
+    packets: Vec<String>,
+) -> Result<usize, String> {
+    let mut raw = Vec::with_capacity(packets.len());
+    for s in packets {
+        if let Some(b) = tun_proxy::b64_decode(&s) {
+            raw.push(b);
+        }
+    }
+    state.tun_proxy.relay_inject(&raw)
 }
 
 #[tauri::command(rename_all = "snake_case")]
@@ -139,6 +182,10 @@ fn main() {
             proxy_sync,
             tun_sync,
             proxy_mappings,
+            net_probe,
+            tun_links,
+            tun_relay_drain,
+            tun_relay_inject,
         ])
         .on_window_event(|window, event| {
             if let tauri::WindowEvent::CloseRequested { .. } = event {
