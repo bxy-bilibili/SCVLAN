@@ -3,6 +3,7 @@ scvlan-signaling.exe
 *.exe
 *.test
 *.out
+*.dll
 /vendor/
 
 # Node / Vite
