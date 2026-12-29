@@ -1,5 +1,6 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -8,7 +9,8 @@ const CTRL_PREFIX: &str = "SCVP1";
 const KEEP_INTERVAL: Duration = Duration::from_secs(1);
 const RX_TIMEOUT: Duration = Duration::from_secs(15);
 const DEFAULT_LINK_TIMEOUT_MS: u64 = 15_000;
-const V6_PUNCH_FALLBACK_AFTER: Duration = Duration::from_secs(4);
+const V6_PUNCH_FALLBACK_AFTER: Duration = Duration::from_millis(1500);
+const PUNCH_SPREAD: i32 = 3;
 
 #[derive(Debug, Clone, serde::Deserialize)]
 pub struct RelayConfig {
@@ -112,6 +114,325 @@ struct ProbeNet {
     public_port: u16,
 }
 
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct PlatformInfo {
+    pub os: String,
+    pub arch: String,
+    pub system: String,
+    pub tun_kind: String,
+    pub component_name: String,
+    pub component_ready: bool,
+}
+
+enum TunRead {
+    Packet(Vec<u8>),
+    WouldBlock,
+    Closed,
+}
+
+// 跨平台 TUN 设备封装 qwq
+struct TunDevice {
+    #[cfg(windows)]
+    session: Arc<wintun::Session>,
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    file: Arc<std::fs::File>,
+}
+
+impl TunDevice {
+    fn read_packet(&self) -> TunRead {
+        #[cfg(windows)]
+        {
+            match self.session.receive_blocking() {
+                Ok(p) => TunRead::Packet(p.bytes().to_vec()),
+                Err(_) => TunRead::Closed,
+            }
+        }
+        #[cfg(target_os = "linux")]
+        {
+            use std::io::Read;
+            let mut buf = vec![0u8; 65535];
+            match (&*self.file).read(&mut buf) {
+                Ok(n) if n > 0 => {
+                    buf.truncate(n);
+                    TunRead::Packet(buf)
+                }
+                Ok(_) => TunRead::WouldBlock,
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => TunRead::WouldBlock,
+                Err(_) => TunRead::Closed,
+            }
+        }
+        #[cfg(target_os = "macos")]
+        {
+            use std::io::Read;
+            let mut buf = vec![0u8; 65535];
+            match (&*self.file).read(&mut buf) {
+                Ok(n) if n > 4 => {
+                    let af = u32::from_be_bytes([buf[0], buf[1], buf[2], buf[3]]);
+                    if af == 2 {
+                        TunRead::Packet(buf[4..n].to_vec())
+                    } else {
+                        TunRead::WouldBlock
+                    }
+                }
+                Ok(_) => TunRead::WouldBlock,
+                Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => TunRead::WouldBlock,
+                Err(_) => TunRead::Closed,
+            }
+        }
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+        {
+            TunRead::Closed
+        }
+    }
+
+    fn send_packet(&self, data: &[u8]) -> bool {
+        #[cfg(windows)]
+        {
+            if let Ok(mut pkt) = self.session.allocate_send_packet(data.len() as u16) {
+                pkt.bytes_mut().copy_from_slice(data);
+                self.session.send_packet(pkt);
+                return true;
+            }
+            false
+        }
+        #[cfg(target_os = "linux")]
+        {
+            use std::io::Write;
+            return (&*self.file).write_all(data).is_ok();
+        }
+        #[cfg(target_os = "macos")]
+        {
+            use std::io::Write;
+            let mut frame = Vec::with_capacity(data.len() + 4);
+            frame.extend_from_slice(&[0, 0, 0, 2]);
+            frame.extend_from_slice(data);
+            return (&*self.file).write_all(&frame).is_ok();
+        }
+        #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+        {
+            let _ = data;
+            false
+        }
+    }
+
+    fn shutdown(&self) {
+        #[cfg(windows)]
+        {
+            let _ = self.session.shutdown();
+        }
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
+        {
+            let _ = &self.file;
+        }
+    }
+}
+
+fn tun_kind_info() -> (&'static str, &'static str, bool) {
+    #[cfg(windows)]
+    {
+        let ready = wintun_candidates().iter().any(|p| p.is_file());
+        ("wintun", "wintun.dll", ready)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        ("tun", "/dev/net/tun", Path::new("/dev/net/tun").exists())
+    }
+    #[cfg(target_os = "macos")]
+    {
+        ("utun", "utun", true)
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        ("unsupported", "", false)
+    }
+}
+
+fn system_label() -> String {
+    #[cfg(windows)]
+    {
+        let arch = if cfg!(target_arch = "x86_64") {
+            "x64"
+        } else if cfg!(target_arch = "aarch64") {
+            "arm64"
+        } else {
+            "x86"
+        };
+        format!("Windows {}", arch)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let ver = std::fs::read_to_string("/proc/sys/kernel/osrelease")
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        if ver.is_empty() {
+            format!("Linux {}", std::env::consts::ARCH)
+        } else {
+            format!("Linux {}", ver)
+        }
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let ver = std::process::Command::new("sw_vers")
+            .arg("-productVersion")
+            .output()
+            .ok()
+            .and_then(|o| String::from_utf8(o.stdout).ok())
+            .map(|s| s.trim().to_string())
+            .unwrap_or_default();
+        if ver.is_empty() {
+            "macOS".to_string()
+        } else {
+            format!("macOS {}", ver)
+        }
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        format!("{} {}", std::env::consts::OS, std::env::consts::ARCH)
+    }
+}
+
+pub fn platform_info() -> PlatformInfo {
+    let (tun_kind, component_name, ready) = tun_kind_info();
+    PlatformInfo {
+        os: std::env::consts::OS.to_string(),
+        arch: std::env::consts::ARCH.to_string(),
+        system: system_label(),
+        tun_kind: tun_kind.to_string(),
+        component_name: component_name.to_string(),
+        component_ready: ready,
+    }
+}
+
+#[cfg(windows)]
+fn wintun_candidates() -> Vec<PathBuf> {
+    let mut list = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            list.push(dir.join("wintun.dll"));
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        list.push(cwd.join("wintun.dll"));
+    }
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        list.push(PathBuf::from(&local).join("SCVLAN").join("wintun.dll"));
+    }
+    list
+}
+
+#[cfg(windows)]
+fn wintun_download_arch() -> &'static str {
+    if cfg!(target_arch = "aarch64") {
+        "arm64"
+    } else if cfg!(target_arch = "x86") {
+        "x86"
+    } else {
+        "amd64"
+    }
+}
+
+#[cfg(windows)]
+fn download_wintun(dest: &Path) -> Result<(), String> {
+    use std::os::windows::process::CommandExt;
+    let url = std::env::var("SCVLAN_WINTUN_URL")
+        .unwrap_or_else(|_| "https://www.wintun.net/builds/wintun-0.14.1.zip".to_string());
+    let arch = wintun_download_arch();
+    let dest_dir = dest
+        .parent()
+        .map(|p| p.to_string_lossy().to_string())
+        .unwrap_or_else(|| ".".to_string());
+    let q = |s: &str| s.replace('\'', "''");
+    let script = format!(
+        "$ErrorActionPreference='Stop'; \
+         $zip=Join-Path $env:TEMP 'scvlan-wintun.zip'; \
+         $dir=Join-Path $env:TEMP 'scvlan-wintun-extract'; \
+         Remove-Item $zip,$dir -Force -Recurse -ErrorAction SilentlyContinue; \
+         [Net.ServicePointManager]::SecurityProtocol=[Net.SecurityProtocolType]::Tls12; \
+         Invoke-WebRequest -Uri '{url}' -OutFile $zip -UseBasicParsing; \
+         Expand-Archive -Path $zip -DestinationPath $dir -Force; \
+         $src=Get-ChildItem -Path $dir -Recurse -Filter wintun.dll | Where-Object {{ $_.FullName -match '\\\\{arch}\\\\' }} | Select-Object -First 1; \
+         if(-not $src){{ $src=Get-ChildItem -Path $dir -Recurse -Filter wintun.dll | Select-Object -First 1 }}; \
+         if(-not $src){{ throw 'wintun.dll not found' }}; \
+         New-Item -ItemType Directory -Force -Path '{dir}' | Out-Null; \
+         Copy-Item $src.FullName -Destination '{dest}' -Force",
+        url = q(&url),
+        arch = arch,
+        dir = q(&dest_dir),
+        dest = q(&dest.to_string_lossy())
+    );
+    let out = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-Command", &script])
+        .creation_flags(0x08000000)
+        .output()
+        .map_err(|e| format!("调用 PowerShell 下载 wintun.dll 失败: {}", e))?;
+    if !dest.is_file() {
+        let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+        return Err(format!("自动下载 wintun.dll 失败: {}", err));
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn ensure_wintun() -> Result<PathBuf, String> {
+    for p in wintun_candidates() {
+        if p.is_file() {
+            return Ok(p);
+        }
+    }
+    let mut dests: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            dests.push(dir.join("wintun.dll"));
+        }
+    }
+    if let Ok(local) = std::env::var("LOCALAPPDATA") {
+        dests.push(PathBuf::from(&local).join("SCVLAN").join("wintun.dll"));
+    }
+    dests.push(std::env::temp_dir().join("SCVLAN").join("wintun.dll"));
+    let mut last_err = String::new();
+    for dest in dests {
+        match download_wintun(&dest) {
+            Ok(_) => return Ok(dest),
+            Err(e) => last_err = e,
+        }
+    }
+    Err(format!("wintun.dll 不存在, {}", last_err))
+}
+
+#[cfg(target_os = "linux")]
+fn ensure_tun_component_impl() -> Result<String, String> {
+    let dev = Path::new("/dev/net/tun");
+    if !dev.exists() {
+        let _ = std::process::Command::new("modprobe").arg("tun").output();
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    if !dev.exists() {
+        return Err("未找到 /dev/net/tun, 请先加载 tun 内核模块 (sudo modprobe tun)".into());
+    }
+    Ok("/dev/net/tun".into())
+}
+
+#[cfg(target_os = "macos")]
+fn ensure_tun_component_impl() -> Result<String, String> {
+    Ok("utun (系统内置)".into())
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+fn ensure_tun_component_impl() -> Result<String, String> {
+    Err("当前平台暂不支持 TUN".into())
+}
+
+pub fn ensure_tun_component() -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        ensure_wintun().map(|p| format!("wintun.dll ({})", p.display()))
+    }
+    #[cfg(not(windows))]
+    {
+        ensure_tun_component_impl()
+    }
+}
+
 // TUN 全局代理状态 qwq
 pub struct TunState {
     running: Mutex<bool>,
@@ -125,8 +446,7 @@ pub struct TunState {
     last_vip: Mutex<Option<String>>,
     relay_out: Arc<Mutex<VecDeque<Vec<u8>>>>,
     stop_flag: Arc<AtomicBool>,
-    #[cfg(windows)]
-    session: Mutex<Option<Arc<wintun::Session>>>,
+    device: Mutex<Option<Arc<TunDevice>>>,
 }
 
 impl TunState {
@@ -143,8 +463,7 @@ impl TunState {
             last_vip: Mutex::new(None),
             relay_out: Arc::new(Mutex::new(VecDeque::new())),
             stop_flag: Arc::new(AtomicBool::new(false)),
-            #[cfg(windows)]
-            session: Mutex::new(None),
+            device: Mutex::new(None),
         }
     }
 
@@ -211,25 +530,22 @@ impl TunState {
         self.relay_out.lock().unwrap().clear();
         *self.probe.lock().unwrap() = ProbeNet::default();
 
-        #[cfg(windows)]
-        {
-            // 先摘掉智能分流加的 /32 路由 qwq
-            if let Some(name) = self.tun_name.lock().unwrap().clone() {
-                let vips: Vec<String> = {
-                    let mut r = self.routed.lock().unwrap();
-                    r.drain().collect()
-                };
-                for vip in vips {
-                    del_host_route(&name, &vip);
-                }
+        // 先摘掉智能分流加的 /32 路由 qwq
+        if let Some(name) = self.tun_name.lock().unwrap().clone() {
+            let vips: Vec<String> = {
+                let mut r = self.routed.lock().unwrap();
+                r.drain().collect()
+            };
+            for vip in vips {
+                del_host_route(&name, &vip);
             }
-            if let Some(sess) = self.session.lock().unwrap().take() {
-                let _ = sess.shutdown();
-            }
-            remove_udp_rule();
-            // 等读写线程退出, 释放 Session 后 Wintun 网卡和路由会自动消失
-            std::thread::sleep(Duration::from_millis(200));
         }
+        if let Some(dev) = self.device.lock().unwrap().take() {
+            dev.shutdown();
+        }
+        remove_udp_rule();
+        // 等读写线程退出, 释放设备后网卡和路由会自动消失
+        std::thread::sleep(Duration::from_millis(200));
         self.routed.lock().unwrap().clear();
         *self.last_vip.lock().unwrap() = None;
         *self.last_subnet.lock().unwrap() = None;
@@ -247,10 +563,9 @@ impl TunState {
         out
     }
 
-    #[cfg(windows)]
     pub fn relay_inject(&self, packets: &[Vec<u8>]) -> Result<usize, String> {
-        let sess = self
-            .session
+        let dev = self
+            .device
             .lock()
             .unwrap()
             .clone()
@@ -278,23 +593,16 @@ impl TunState {
             if !ok {
                 continue;
             }
-            if let Ok(mut pkt) = sess.allocate_send_packet(data.len() as u16) {
-                pkt.bytes_mut().copy_from_slice(data);
-                sess.send_packet(pkt);
+            if dev.send_packet(data) {
                 injected += 1;
             }
         }
         Ok(injected)
     }
 
-    #[cfg(not(windows))]
-    pub fn relay_inject(&self, _packets: &[Vec<u8>]) -> Result<usize, String> {
-        Err("TUN 全局代理目前仅支持 Windows".into())
-    }
-
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
     pub fn start(&self, _cfg: TunConfig) -> Result<u16, String> {
-        Err("TUN 全局代理目前仅支持 Windows".into())
+        Err("当前平台暂不支持 TUN".into())
     }
 }
 
@@ -401,6 +709,9 @@ const PUBLIC_STUN_SERVERS: &[&str] = &[
     "stun.chat.bilibili.com:3478",
     "stun.cloudflare.com:3478",
     "stun.l.google.com:19302",
+    "stun.syncthing.net:3478",
+    "stun.nextcloud.com:443",
+    "stun.voip.blackberry.com:3478",
 ];
 
 fn stun_parse_response(buf: &[u8]) -> Option<(String, u16)> {
@@ -488,7 +799,7 @@ fn stun_std_query(sock: &UdpSocket, server: &str, attempts: usize) -> Option<(St
 
 fn query_public_mapping(sock: &UdpSocket, preferred: Option<&str>) -> Option<(String, u16, SocketAddr)> {
     if let Some(srv) = preferred {
-        if let Some(m) = stun_std_query(sock, srv, 1) {
+        if let Some(m) = stun_std_query(sock, srv, 2) {
             return Some(m);
         }
     }
@@ -528,9 +839,288 @@ fn target_addr(ip: &str, port: u16) -> Option<SocketAddr> {
 }
 
 #[cfg(windows)]
+fn prepare_tun(my_ip: Ipv4Addr, gateway_str: &str, _subnet_cidr: &str) -> Result<(Arc<TunDevice>, String), String> {
+    use std::process::Command;
+    use std::thread;
+    let mask = Ipv4Addr::new(255, 255, 255, 255);
+    let dll = ensure_wintun()?;
+    let wintun = unsafe { wintun::load_from_path(&dll) }
+        .map_err(|e| format!("加载 wintun.dll 失败({}): {}", dll.display(), e))?;
+
+    const ADAPTER_NAME: &str = "SCVLAN";
+    let adapter = match wintun::Adapter::open(&wintun, ADAPTER_NAME) {
+        Ok(a) => a,
+        Err(_) => wintun::Adapter::create(&wintun, ADAPTER_NAME, "SCVLAN", None)
+            .map_err(|e| format!("创建 Wintun 网卡失败: {} (需要管理员权限)", e))?,
+    };
+
+    let mut last_err = String::new();
+    let mut addr_ok = false;
+    for _ in 0..10 {
+        match adapter.set_network_addresses_tuple(IpAddr::V4(my_ip), IpAddr::V4(mask), None) {
+            Ok(_) => {
+                addr_ok = true;
+                break;
+            }
+            Err(e) => {
+                last_err = e.to_string();
+                thread::sleep(Duration::from_millis(300));
+            }
+        }
+    }
+    if !addr_ok {
+        return Err(format!("设置虚拟IP {} 失败: {}", my_ip, last_err));
+    }
+
+    let session = Arc::new(
+        adapter
+            .start_session(wintun::MAX_RING_CAPACITY)
+            .map_err(|e| format!("启动 Wintun 会话失败: {}", e))?,
+    );
+    let device = Arc::new(TunDevice { session });
+    let tun_name = ADAPTER_NAME.to_string();
+
+    // 等虚拟IP真正生效 (netsh 返回时地址可能还在 Preferred 过渡中)
+    let mut ip_ready = false;
+    let mut last_show = String::new();
+    for _ in 0..100 {
+        if let Ok(o) = Command::new("netsh")
+            .args(["interface", "ipv4", "show", "addresses", &tun_name])
+            .output()
+        {
+            last_show = String::from_utf8_lossy(&o.stdout).to_string();
+            if last_show.contains(&my_ip.to_string()) {
+                ip_ready = true;
+                break;
+            }
+        }
+        thread::sleep(Duration::from_millis(200));
+    }
+    if !ip_ready {
+        return Err(format!(
+            "虚拟IP {} 未生效 (网卡未就绪): {}",
+            my_ip,
+            last_show.trim().replace('\n', " | ")
+        ));
+    }
+
+    let _ = Command::new("netsh")
+        .args(["interface", "ipv4", "set", "subinterface", &tun_name, "mtu=1400", "store=active"])
+        .output();
+
+    // 虚拟网关地址挂到 TUN 上 (skipassource 保证源IP永远是自己的虚拟IP)
+    let gw_arg = format!("address={}/32", gateway_str);
+    let _ = Command::new("netsh")
+        .args([
+            "interface", "ipv4", "add", "address", &format!("name={}", tun_name),
+            &gw_arg, "skipassource=true", "store=active",
+        ])
+        .output();
+    for _ in 0..5 {
+        if let Ok(o) = Command::new("netsh")
+            .args(["interface", "ipv4", "show", "addresses", &tun_name])
+            .output()
+        {
+            if String::from_utf8_lossy(&o.stdout).contains(gateway_str) {
+                break;
+            }
+        }
+        thread::sleep(Duration::from_millis(100));
+    }
+
+    // 放行来自虚拟网段的 ICMP Echo
+    let _ = Command::new("netsh")
+        .args(["advfirewall", "firewall", "delete", "rule", "name=SCVLAN ICMPv4-In"])
+        .output();
+    let _ = Command::new("netsh")
+        .args([
+            "advfirewall", "firewall", "add", "rule", "name=SCVLAN ICMPv4-In",
+            "dir=in", "action=allow", "protocol=icmpv4:8,any",
+            "remoteip=10.0.0.0/8", "profile=any",
+        ])
+        .output();
+    // 放行组网虚拟IP的入站连接 (联机服务需要)
+    let _ = Command::new("netsh")
+        .args(["advfirewall", "firewall", "delete", "rule", "name=SCVLAN Mesh-In"])
+        .output();
+    let _ = Command::new("netsh")
+        .args([
+            "advfirewall", "firewall", "add", "rule", "name=SCVLAN Mesh-In",
+            "dir=in", "action=allow", "protocol=any",
+            "localip=10.0.0.0/8", "remoteip=10.0.0.0/8", "profile=any",
+        ])
+        .output();
+
+    Ok((device, tun_name))
+}
+
+#[cfg(target_os = "linux")]
+fn prepare_tun(my_ip: Ipv4Addr, gateway_str: &str, _subnet_cidr: &str) -> Result<(Arc<TunDevice>, String), String> {
+    use std::ffi::CStr;
+    use std::fs::OpenOptions;
+    use std::os::unix::io::AsRawFd;
+    use std::process::Command;
+
+    let file = OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open("/dev/net/tun")
+        .map_err(|e| format!("打开 /dev/net/tun 失败: {} (需要 root/CAP_NET_ADMIN)", e))?;
+
+    const TUNSETIFF: libc::c_ulong = 0x400454ca;
+    #[repr(C)]
+    struct IfReq {
+        name: [u8; 16],
+        flags: i16,
+        _pad: [u8; 22],
+    }
+    let mut ifr = IfReq {
+        name: [0u8; 16],
+        flags: (0x0001 | 0x1000) as i16, // IFF_TUN | IFF_NO_PI
+        _pad: [0u8; 22],
+    };
+    let nm = b"scvlan0";
+    ifr.name[..nm.len()].copy_from_slice(nm);
+    let rc = unsafe { libc::ioctl(file.as_raw_fd(), TUNSETIFF, &mut ifr as *mut IfReq) };
+    if rc < 0 {
+        return Err(format!(
+            "创建 TUN 网卡失败(TUNSETIFF): {} (需要 root/CAP_NET_ADMIN)",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let name = unsafe { CStr::from_ptr(ifr.name.as_ptr() as *const libc::c_char) }
+        .to_string_lossy()
+        .trim_end_matches('\0')
+        .to_string();
+
+    unsafe {
+        let flags = libc::fcntl(file.as_raw_fd(), libc::F_GETFL);
+        if flags >= 0 {
+            libc::fcntl(file.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK);
+        }
+    }
+
+    let run = |args: &[&str]| -> Result<(), String> {
+        let out = Command::new(args[0])
+            .args(&args[1..])
+            .output()
+            .map_err(|e| format!("执行 {} 失败: {}", args[0], e))?;
+        if !out.status.success() {
+            return Err(format!(
+                "{} 失败: {}",
+                args[0],
+                String::from_utf8_lossy(&out.stderr).trim()
+            ));
+        }
+        Ok(())
+    };
+
+    run(&["ip", "link", "set", "dev", &name, "mtu", "1400", "up"])?;
+    let ip_cidr = format!("{}/32", my_ip);
+    run(&["ip", "addr", "add", &ip_cidr, "dev", &name])?;
+    let gw_cidr = format!("{}/32", gateway_str);
+    let _ = run(&["ip", "addr", "add", &gw_cidr, "dev", &name]);
+
+    Ok((Arc::new(TunDevice { file: Arc::new(file) }), name))
+}
+
+#[cfg(target_os = "macos")]
+fn prepare_tun(my_ip: Ipv4Addr, gateway_str: &str, _subnet_cidr: &str) -> Result<(Arc<TunDevice>, String), String> {
+    use std::fs::File;
+    use std::mem::size_of;
+    use std::os::unix::io::FromRawFd;
+    use std::process::Command;
+
+    const PF_SYSTEM: libc::c_int = 32;
+    const SYSPROTO_CONTROL: libc::c_int = 2;
+    const AF_SYS_CONTROL: u8 = 2;
+    const CTLIOCGINFO: libc::c_ulong = 0xc0644e03;
+
+    #[repr(C)]
+    struct CtlInfo {
+        ctl_name: [u8; 96],
+        ctl_id: u32,
+    }
+    #[repr(C)]
+    struct SockaddrCtl {
+        sc_len: u8,
+        sc_family: u8,
+        ss_sysaddr: u16,
+        sc_id: u32,
+        sc_unit: u32,
+        sc_reserved: [u32; 5],
+    }
+
+    let fd = unsafe { libc::socket(PF_SYSTEM, libc::SOCK_DGRAM, SYSPROTO_CONTROL) };
+    if fd < 0 {
+        return Err(format!("创建 utun socket 失败: {}", std::io::Error::last_os_error()));
+    }
+    let mut info = CtlInfo { ctl_name: [0u8; 96], ctl_id: 0 };
+    let cname = b"com.apple.net.utun_control";
+    info.ctl_name[..cname.len()].copy_from_slice(cname);
+    let rc = unsafe { libc::ioctl(fd, CTLIOCGINFO, &mut info as *mut CtlInfo) };
+    if rc < 0 {
+        let err = std::io::Error::last_os_error();
+        unsafe { libc::close(fd); }
+        return Err(format!("获取 utun 控制信息失败: {}", err));
+    }
+    let mut addr = SockaddrCtl {
+        sc_len: size_of::<SockaddrCtl>() as u8,
+        sc_family: PF_SYSTEM as u8,
+        ss_sysaddr: AF_SYS_CONTROL as u16,
+        sc_id: info.ctl_id,
+        sc_unit: 0,
+        sc_reserved: [0u32; 5],
+    };
+    let rc = unsafe {
+        libc::connect(
+            fd,
+            &mut addr as *mut _ as *mut libc::sockaddr,
+            size_of::<SockaddrCtl>() as libc::socklen_t,
+        )
+    };
+    if rc < 0 {
+        let err = std::io::Error::last_os_error();
+        unsafe { libc::close(fd); }
+        return Err(format!("连接 utun 失败: {}", err));
+    }
+    let mut got = SockaddrCtl {
+        sc_len: size_of::<SockaddrCtl>() as u8,
+        sc_family: PF_SYSTEM as u8,
+        ss_sysaddr: AF_SYS_CONTROL as u16,
+        sc_id: info.ctl_id,
+        sc_unit: 0,
+        sc_reserved: [0u32; 5],
+    };
+    let mut len = size_of::<SockaddrCtl>() as libc::socklen_t;
+    let _ = unsafe { libc::getsockname(fd, &mut got as *mut _ as *mut libc::sockaddr, &mut len) };
+    let name = format!("utun{}", got.sc_unit);
+
+    unsafe {
+        let flags = libc::fcntl(fd, libc::F_GETFL);
+        if flags >= 0 {
+            libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK);
+        }
+    }
+    let file = unsafe { File::from_raw_fd(fd) };
+
+    let out = Command::new("ifconfig")
+        .args([&name, "inet", &my_ip.to_string(), gateway_str, "255.255.255.255", "mtu", "1400", "up"])
+        .output()
+        .map_err(|e| format!("执行 ifconfig 失败: {}", e))?;
+    if !out.status.success() {
+        return Err(format!(
+            "配置 {} 失败: {}",
+            name,
+            String::from_utf8_lossy(&out.stderr).trim()
+        ));
+    }
+    Ok((Arc::new(TunDevice { file: Arc::new(file) }), name))
+}
+
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 impl TunState {
     pub fn start(&self, cfg: TunConfig) -> Result<u16, String> {
-        use std::process::Command;
         use std::thread;
 
         if self.is_running() {
@@ -558,99 +1148,14 @@ impl TunState {
         let gateway_str = gateway_ip.to_string();
         let subnet_net = format!("{}.0", base_norm.trim_end_matches('.'));
         let subnet_cidr = format!("{}/24", subnet_net);
-        // /32 网卡: 不自动生成整段路由, 避免把同网段非组网IP也截进TUN qwq
-        let mask = Ipv4Addr::new(255, 255, 255, 255);
 
-        let wintun = unsafe { wintun::load() }
-            .map_err(|e| format!("加载 wintun.dll 失败: {}", e))?;
-
-        const ADAPTER_NAME: &str = "SCVLAN";
-        let adapter = match wintun::Adapter::open(&wintun, ADAPTER_NAME) {
-            Ok(a) => a,
-            Err(_) => wintun::Adapter::create(&wintun, ADAPTER_NAME, "SCVLAN", None)
-                .map_err(|e| format!("创建 Wintun 网卡失败: {} (需要管理员权限)", e))?,
-        };
-
-        // 刚创建的网卡可能还没就绪, 重试几次
-        let mut last_err = String::new();
-        let mut addr_ok = false;
-        for _ in 0..10 {
-            match adapter.set_network_addresses_tuple(IpAddr::V4(my_ip), IpAddr::V4(mask), None) {
-                Ok(_) => {
-                    addr_ok = true;
-                    break;
-                }
-                Err(e) => {
-                    last_err = e.to_string();
-                    thread::sleep(Duration::from_millis(300));
-                }
-            }
-        }
-        if !addr_ok {
-            return Err(format!("设置虚拟IP {} 失败: {}", my_ip, last_err));
-        }
-
-        let tun_name = ADAPTER_NAME.to_string();
+        // 自动识别平台并准备 TUN 组件 (Windows自动下载wintun.dll, 其它用系统TUN)
+        let _tun_comp = ensure_tun_component()?;
+        let (device, tun_name) = prepare_tun(my_ip, &gateway_str, &subnet_cidr)?;
         *self.tun_name.lock().unwrap() = Some(tun_name.clone());
         *self.last_vip.lock().unwrap() = Some(my_ip.to_string());
         *self.last_subnet.lock().unwrap() = Some(subnet_cidr.clone());
-
-        // 先开会话, 网卡才会真正激活
-        let session = Arc::new(
-            adapter
-                .start_session(wintun::MAX_RING_CAPACITY)
-                .map_err(|e| format!("启动 Wintun 会话失败: {}", e))?,
-        );
-        *self.session.lock().unwrap() = Some(session.clone());
-
-        // 等虚拟IP真正生效 (netsh 返回时地址可能还在 Preferred 过渡中)
-        let mut ip_ready = false;
-        let mut last_show = String::new();
-        for _ in 0..100 {
-            if let Ok(o) = Command::new("netsh")
-                .args(["interface", "ipv4", "show", "addresses", &tun_name])
-                .output()
-            {
-                last_show = String::from_utf8_lossy(&o.stdout).to_string();
-                if last_show.contains(&my_ip.to_string()) {
-                    ip_ready = true;
-                    break;
-                }
-            }
-            thread::sleep(Duration::from_millis(200));
-        }
-        if !ip_ready {
-            return Err(format!(
-                "虚拟IP {} 未生效 (网卡未就绪): {}",
-                my_ip,
-                last_show.trim().replace('\n', " | ")
-            ));
-        }
-
-        // 给 UDP 封装留空间
-        let _ = Command::new("netsh")
-            .args(["interface", "ipv4", "set", "subinterface", &tun_name, "mtu=1400", "store=active"])
-            .output();
-
-        // 虚拟网关地址挂到 TUN 上 (skipassource 保证源IP永远是自己的虚拟IP)
-        let gw_arg = format!("address={}/32", gateway_str);
-        let _ = Command::new("netsh")
-            .args([
-                "interface", "ipv4", "add", "address", &format!("name={}", tun_name),
-                &gw_arg, "skipassource=true", "store=active",
-            ])
-            .output();
-        for _ in 0..5 {
-            if let Ok(o) = Command::new("netsh")
-                .args(["interface", "ipv4", "show", "addresses", &tun_name])
-                .output()
-            {
-                if String::from_utf8_lossy(&o.stdout).contains(&gateway_str) {
-                    break;
-                }
-            }
-            thread::sleep(Duration::from_millis(100));
-        }
+        *self.device.lock().unwrap() = Some(device.clone());
 
         // 智能分流: 只给当前组网成员的虚拟IP加 /32 路由走TUN, 其它流量走系统默认路由直接放行
         {
@@ -670,29 +1175,6 @@ impl TunState {
                 }
             }
         }
-
-        // 放行来自虚拟网段的 ICMP Echo
-        let _ = Command::new("netsh")
-            .args(["advfirewall", "firewall", "delete", "rule", "name=SCVLAN ICMPv4-In"])
-            .output();
-        let _ = Command::new("netsh")
-            .args([
-                "advfirewall", "firewall", "add", "rule", "name=SCVLAN ICMPv4-In",
-                "dir=in", "action=allow", "protocol=icmpv4:8,any",
-                "remoteip=10.0.0.0/8", "profile=any",
-            ])
-            .output();
-        // 放行组网虚拟IP的入站连接 (联机服务需要)
-        let _ = Command::new("netsh")
-            .args(["advfirewall", "firewall", "delete", "rule", "name=SCVLAN Mesh-In"])
-            .output();
-        let _ = Command::new("netsh")
-            .args([
-                "advfirewall", "firewall", "add", "rule", "name=SCVLAN Mesh-In",
-                "dir=in", "action=allow", "protocol=any",
-                "localip=10.0.0.0/8", "remoteip=10.0.0.0/8", "profile=any",
-            ])
-            .output();
 
         // 数据面 socket: v4 + 同端口 v6(仅v6), 方便 IPv6 直连
         let v4 = Arc::new(
@@ -770,7 +1252,7 @@ impl TunState {
 
         // TUN -> UDP / 中继发送队列
         {
-            let sess_r = session.clone();
+            let dev_r = device.clone();
             let v4_tx = v4.clone();
             let v6_tx = v6.clone();
             let table = table.clone();
@@ -779,11 +1261,15 @@ impl TunState {
             let my_ip_str = my_ip_str.clone();
             thread::spawn(move || {
                 while !stop.load(Ordering::SeqCst) {
-                    let pkt = match sess_r.receive_blocking() {
-                        Ok(p) => p,
-                        Err(_) => break,
+                    let buf = match dev_r.read_packet() {
+                        TunRead::Packet(d) => d,
+                        TunRead::WouldBlock => {
+                            thread::sleep(Duration::from_millis(5));
+                            continue;
+                        }
+                        TunRead::Closed => break,
                     };
-                    let data = pkt.bytes();
+                    let data = buf.as_slice();
                     if data.len() < 20 || (data[0] >> 4) != 4 {
                         continue;
                     }
@@ -832,7 +1318,7 @@ impl TunState {
         // UDP socket -> 分发 (控制/数据/注入TUN)
         spawn_udp_reader(
             v4.clone(),
-            session.clone(),
+            device.clone(),
             table.clone(),
             my_vip.clone(),
             my_has_v6,
@@ -843,7 +1329,7 @@ impl TunState {
         if let Some(s6) = v6.clone() {
             spawn_udp_reader(
                 s6,
-                session.clone(),
+                device.clone(),
                 table.clone(),
                 my_vip.clone(),
                 my_has_v6,
@@ -855,7 +1341,7 @@ impl TunState {
 
         // UDP 中转收发线程 (relay_mode=udp 时启用)
         if let Some((rsock, target)) = relay_udp {
-            let sess = session.clone();
+            let dev = device.clone();
             let table = table.clone();
             let outq = relay_out_tx.clone();
             let stop = stop.clone();
@@ -924,11 +1410,8 @@ impl TunState {
                                     false
                                 }
                             };
-                            if ok {
-                                if let Ok(mut pkt) = sess.allocate_send_packet(payload.len() as u16) {
-                                    pkt.bytes_mut().copy_from_slice(payload);
-                                    sess.send_packet(pkt);
-                                }
+                            if ok && dev.send_packet(payload) {
+                                // 已注入TUN
                             }
                         }
                         Err(ref e)
@@ -954,7 +1437,7 @@ impl TunState {
 
                 // 定时给STUN服务器发个包, 保活NAT映射端口不被回收
                 if let Some(dst) = nat_keep_target {
-                    if now.duration_since(last_nat_keep) >= Duration::from_secs(15) {
+                    if now.duration_since(last_nat_keep) >= Duration::from_secs(10) {
                         let mut req = [0u8; 20];
                         req[0] = 0x00;
                         req[1] = 0x01;
@@ -1034,13 +1517,31 @@ impl TunState {
                                     targets.push(a);
                                 }
                             }
-                            // 没v6直接打洞; 双方有v6但直连4秒没通也兜底打洞
+                            // 没v6直接打洞; 双方有v6但1.5秒直连没通也并发打洞
                             let try_punch = !both_v6 || now.duration_since(l.started) >= V6_PUNCH_FALLBACK_AFTER;
                             if try_punch {
                                 if let Some(pip) = l.info.public_ip.as_deref() {
-                                    if let Some(a) = target_addr(pip, l.info.public_port) {
-                                        if !targets.contains(&a) {
-                                            targets.push(a);
+                                    // 对端公网映射 + 原始端口 + 邻端口喷射, 提高对称NAT/端口受限NAT命中率
+                                    let mut ports: Vec<u16> = Vec::new();
+                                    ports.push(l.info.public_port);
+                                    if l.info.udp_port > 0 {
+                                        ports.push(l.info.udp_port);
+                                    }
+                                    for off in -PUNCH_SPREAD..=PUNCH_SPREAD {
+                                        if off == 0 {
+                                            continue;
+                                        }
+                                        if let Some(p) = l.info.public_port.checked_add_signed(off as i16) {
+                                            if p > 0 {
+                                                ports.push(p);
+                                            }
+                                        }
+                                    }
+                                    for port in ports {
+                                        if let Some(a) = target_addr(pip, port) {
+                                            if !targets.contains(&a) {
+                                                targets.push(a);
+                                            }
                                         }
                                     }
                                 }
@@ -1078,7 +1579,7 @@ impl TunState {
                     }
                 }
 
-                thread::sleep(Duration::from_millis(300));
+                thread::sleep(Duration::from_millis(200));
             }
         });
 
@@ -1086,7 +1587,6 @@ impl TunState {
     }
 }
 
-#[cfg(windows)]
 fn bind_v6_socket(port: u16) -> Option<UdpSocket> {
     use socket2::{Domain, Protocol, Socket, Type};
     let sock = Socket::new(Domain::IPV6, Type::DGRAM, Some(Protocol::UDP)).ok()?;
@@ -1096,7 +1596,6 @@ fn bind_v6_socket(port: u16) -> Option<UdpSocket> {
     Some(sock.into())
 }
 
-#[cfg(windows)]
 fn send_control(msg: &str, to: SocketAddr, v4: &Arc<UdpSocket>, v6: &Option<Arc<UdpSocket>>) {
     match to {
         SocketAddr::V4(_) => {
@@ -1110,7 +1609,6 @@ fn send_control(msg: &str, to: SocketAddr, v4: &Arc<UdpSocket>, v6: &Option<Arc<
     }
 }
 
-#[cfg(windows)]
 fn has_primary_target(info: &PeerInfo, my_has_v6: bool) -> bool {
     if info.udp_port == 0 {
         return false;
@@ -1157,7 +1655,12 @@ fn remove_udp_rule() {
         .output();
 }
 
-#[cfg(windows)]
+#[cfg(not(windows))]
+fn allow_udp_in(_port: u16) {}
+
+#[cfg(not(windows))]
+fn remove_udp_rule() {}
+
 fn establish(link: &mut PeerLink, from: SocketAddr, my_has_v6: bool, now: Instant) {
     let peer_v6 = link.info.has_ipv6
         && link.info.ipv6.as_deref().map(|s| !s.is_empty()).unwrap_or(false);
@@ -1169,10 +1672,9 @@ fn establish(link: &mut PeerLink, from: SocketAddr, my_has_v6: bool, now: Instan
     link.last_tx = now;
 }
 
-#[cfg(windows)]
 fn spawn_udp_reader(
     sock: Arc<UdpSocket>,
-    session: Arc<wintun::Session>,
+    device: Arc<TunDevice>,
     table: Arc<Mutex<LinkTable>>,
     my_vip: String,
     my_has_v6: bool,
@@ -1186,7 +1688,7 @@ fn spawn_udp_reader(
         while !stop.load(Ordering::SeqCst) {
             match sock.recv_from(&mut buf) {
                 Ok((n, from)) => {
-                    handle_udp_datagram(&buf[..n], from, &table, &my_vip, my_has_v6, &v4, &v6, &session);
+                    handle_udp_datagram(&buf[..n], from, &table, &my_vip, my_has_v6, &v4, &v6, &device);
                 }
                 Err(_) => continue,
             }
@@ -1194,7 +1696,6 @@ fn spawn_udp_reader(
     });
 }
 
-#[cfg(windows)]
 #[allow(clippy::too_many_arguments)]
 fn handle_udp_datagram(
     data: &[u8],
@@ -1204,7 +1705,7 @@ fn handle_udp_datagram(
     my_has_v6: bool,
     v4: &Arc<UdpSocket>,
     v6: &Option<Arc<UdpSocket>>,
-    session: &Arc<wintun::Session>,
+    device: &Arc<TunDevice>,
 ) {
     // IPv4业务包: 只收已建立对端的, 注入TUN
     if data.len() >= 20 && (data[0] >> 4) == 4 {
@@ -1228,10 +1729,7 @@ fn handle_udp_datagram(
             }
         };
         if accepted {
-            if let Ok(mut packet) = session.allocate_send_packet(data.len() as u16) {
-                packet.bytes_mut().copy_from_slice(data);
-                session.send_packet(packet);
-            }
+            device.send_packet(data);
         }
         return;
     }
@@ -1296,27 +1794,69 @@ fn handle_udp_datagram(
     }
 }
 
-#[cfg(windows)]
 fn add_host_route(tun_name: &str, vip: &str) -> bool {
     use std::process::Command;
-    let dest = format!("{}/32", vip);
-    Command::new("netsh")
-        .args(["interface", "ipv4", "add", "route", &dest, tun_name, "0.0.0.0", "metric=1", "store=active"])
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
+    #[cfg(windows)]
+    {
+        let dest = format!("{}/32", vip);
+        Command::new("netsh")
+            .args(["interface", "ipv4", "add", "route", &dest, tun_name, "0.0.0.0", "metric=1", "store=active"])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let dest = format!("{}/32", vip);
+        Command::new("ip")
+            .args(["route", "replace", &dest, "dev", tun_name])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    }
+    #[cfg(target_os = "macos")]
+    {
+        Command::new("route")
+            .args(["-n", "add", "-host", vip, "-interface", tun_name])
+            .output()
+            .map(|o| o.status.success())
+            .unwrap_or(false)
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        let _ = (tun_name, vip);
+        false
+    }
 }
 
-#[cfg(windows)]
 fn del_host_route(tun_name: &str, vip: &str) {
     use std::process::Command;
-    let dest = format!("{}/32", vip);
-    let _ = Command::new("netsh")
-        .args(["interface", "ipv4", "delete", "route", &dest, tun_name])
-        .output();
+    #[cfg(windows)]
+    {
+        let dest = format!("{}/32", vip);
+        let _ = Command::new("netsh")
+            .args(["interface", "ipv4", "delete", "route", &dest, tun_name])
+            .output();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let dest = format!("{}/32", vip);
+        let _ = Command::new("ip")
+            .args(["route", "del", &dest, "dev", tun_name])
+            .output();
+    }
+    #[cfg(target_os = "macos")]
+    {
+        let _ = Command::new("route")
+            .args(["-n", "delete", "-host", vip, "-interface", tun_name])
+            .output();
+    }
+    #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+    {
+        let _ = (tun_name, vip);
+    }
 }
 
-#[cfg(windows)]
 fn sync_peer_routes(tun_name: &str, desired: &HashSet<String>, routed: &Arc<Mutex<HashSet<String>>>) {
     let mut cur = routed.lock().unwrap();
     let to_add: Vec<String> = desired.iter().filter(|v| !cur.contains(*v)).cloned().collect();

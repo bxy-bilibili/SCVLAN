@@ -3,8 +3,188 @@ import './style.css';
 
 const DEFAULT_BASE = 'http://localhost:2026';
 const LS_KEY = 'scvlan_base_url';
-const LS_PORTS = 'scvlan_ports';
-const LS_MODE = 'scvlan_mode';
+const LS_CSS = 'scvlan_custom_css';
+// 预设完整主题CSS, 选择后填入自定义样式并应用 qwq
+const PRESET_CSS = {
+  warm: `:root {
+  --bg: #f5efe4;
+  --card: #fffdf8;
+  --line: #e6dccb;
+  --line-strong: #d3c4ad;
+  --text: #332a1f;
+  --text-soft: #57493a;
+  --text-dim: #8a7963;
+  --primary: #8a5a2b;
+  --primary-hover: #6f4721;
+  --danger: #b42318;
+  --ok: #3f7a3a;
+  --radius: 12px;
+}
+.topbar {
+  background: #fffdf8;
+  border-bottom-color: #e6dccb;
+}
+.card {
+  border-color: #e6dccb;
+  box-shadow: 0 1px 0 rgba(90, 65, 40, 0.05);
+}
+.card-head,
+.logo,
+.thanks-title {
+  font-family: Georgia, "Songti SC", "SimSun", serif;
+}
+.card-head { letter-spacing: 0.4px; }
+.row input,
+.css-input {
+  background: #fffdf8;
+  border-color: #d3c4ad;
+  border-radius: 9px;
+}
+.btn { border-radius: 9px; }
+.info-grid { background: #e6dccb; }
+.img-slot { background: #f5efe4; }`,
+  blue: `:root {
+  --bg: #edf3f9;
+  --card: #ffffff;
+  --line: #dbe6f2;
+  --line-strong: #b9cde3;
+  --text: #14243a;
+  --text-soft: #364c68;
+  --text-dim: #6b809c;
+  --primary: #1f5fa8;
+  --primary-hover: #174b87;
+  --danger: #b42318;
+  --ok: #157347;
+  --radius: 12px;
+}
+.topbar {
+  background: #ffffff;
+  border-bottom-color: #dbe6f2;
+}
+.card { border-color: #dbe6f2; }
+.brand-icon { background-color: #1f5fa8; }
+.row input,
+.css-input {
+  background: #f8fbff;
+  border-color: #b9cde3;
+  border-radius: 10px;
+}
+.row input:focus,
+.css-input:focus { border-color: #1f5fa8; }
+.info-grid { background: #dbe6f2; }
+.info-tile { background: #ffffff; }
+.member .avatar {
+  background: #edf3f9;
+  border-color: #dbe6f2;
+  border-radius: 50%;
+}
+.code-box { color: #1f5fa8; }`,
+  green: `:root {
+  --bg: #eef4ef;
+  --card: #ffffff;
+  --line: #d8e6da;
+  --line-strong: #b6cdb9;
+  --text: #18291d;
+  --text-soft: #3a523f;
+  --text-dim: #6f8373;
+  --primary: #236b3c;
+  --primary-hover: #1a5430;
+  --danger: #b42318;
+  --ok: #157347;
+  --radius: 14px;
+}
+.topbar {
+  background: #f8fbf8;
+  border-bottom-color: #d8e6da;
+}
+.card {
+  border-color: #d8e6da;
+  border-radius: 18px;
+  margin-bottom: 16px;
+}
+.card-head { padding: 14px 18px; }
+.card-body { padding: 18px; }
+.row input,
+.css-input {
+  background: #fbfdfb;
+  border-color: #b6cdb9;
+  border-radius: 12px;
+  padding: 11px 13px;
+}
+.row input:focus,
+.css-input:focus { border-color: #236b3c; }
+.btn { border-radius: 11px; padding: 10px 15px; }
+.info-grid { background: #d8e6da; }
+.member .avatar {
+  background: #eef4ef;
+  border-color: #d8e6da;
+  border-radius: 50%;
+}
+.code-box { color: #236b3c; }`,
+  dark: `:root {
+  --bg: #111111;
+  --card: #1a1a1a;
+  --line: #2a2a2a;
+  --line-strong: #3d3d3d;
+  --text: #f0f0f0;
+  --text-soft: #c8c8c8;
+  --text-dim: #8a8a8a;
+  --primary: #f0f0f0;
+  --primary-hover: #ffffff;
+  --danger: #f87171;
+  --ok: #4ade80;
+  --radius: 10px;
+}
+body,
+#app { background: #111111; color: #f0f0f0; }
+.topbar {
+  background: #1a1a1a;
+  border-bottom-color: #2a2a2a;
+}
+.card {
+  background: #1a1a1a;
+  border-color: #2a2a2a;
+}
+.card-head { border-bottom-color: #2a2a2a; }
+.btn {
+  background: #232323;
+  color: #f0f0f0;
+  border-color: #3d3d3d;
+}
+.btn:hover { background: #2c2c2c; border-color: #555555; }
+.btn:active { background: #383838; }
+.btn-primary {
+  background: #f0f0f0;
+  border-color: #f0f0f0;
+  color: #111111;
+}
+.btn-primary:hover { background: #ffffff; border-color: #ffffff; }
+.btn-text { background: transparent; border-color: transparent; color: #c8c8c8; }
+.btn-text:hover { background: #232323; border-color: transparent; }
+.btn-danger { color: #f87171; border-color: #4a2626; }
+.btn-danger:hover { background: #2a1818; border-color: #6b3030; }
+.row input,
+.css-input {
+  background: #141414;
+  color: #f0f0f0;
+  border-color: #3d3d3d;
+}
+.row input:focus,
+.css-input:focus { border-color: #f0f0f0; }
+.row input::placeholder { color: #666666; }
+.info-grid { background: #2a2a2a; }
+.info-tile { background: #1a1a1a; }
+.member .avatar,
+.member .tag,
+.img-slot {
+  background: #141414;
+  border-color: #3d3d3d;
+  color: #c8c8c8;
+}
+.toast { background: #f0f0f0; color: #111111; }
+.modal-mask { background: rgba(0, 0, 0, 0.65); }
+.modal-card { background: #1a1a1a; border-color: #3d3d3d; }`,
+};
 
 const state = {
   view: 'home',
@@ -13,8 +193,6 @@ const state = {
   roomCode: '',
   virtualIP: '',
   subnetBase: '',
-  ports: JSON.parse(localStorage.getItem(LS_PORTS) || '[]'),
-  mode: localStorage.getItem(LS_MODE) || 'tun',
   _udpPort: 0,
   hasIPv6: false,
   ipv6: '',
@@ -26,6 +204,7 @@ const state = {
   linksTimer: null,
   _meshReady: false,
   _kickPending: false,
+  prevView: 'home',
   relayMode: '',
   relayUDPPort: 0,
   _relayActive: false,
@@ -82,6 +261,12 @@ function showPage(name) {
   state.view = name;
   VIEWS.forEach(v => $(v).style.display = v === name + '-view' ? '' : 'none');
   stopTimers();
+  // 顶栏按钮随设置页切换 qwq
+  const btn = $('btn-settings');
+  if (btn) {
+    btn.textContent = name === 'settings' ? '退出' : '设置';
+    btn.classList.toggle('active', name === 'settings');
+  }
 }
 function stopTimers() {
   [state.memberTimer, state.heartbeatTimer, state.mappingTimer, state.linksTimer].forEach(clearInterval);
@@ -139,8 +324,7 @@ async function leaveRoom() {
       virtual_ip: state.virtualIP,
     }).catch(() => {});
   }
-  await tauriCmd('proxy_stop_all');
-  await tauriCmd('mode_set', { mode: state.mode }); // 停掉 TUN
+  await tauriCmd('tun_stop');
   state.roomCode = state.virtualIP = state.subnetBase = '';
   state._udpPort = 0;
   state.hasIPv6 = false;
@@ -187,10 +371,32 @@ function relayUdpAddr() {
   } catch { return ''; }
 }
 
-// 启动 TUN 全局代理并登记 UDP 端口 qwq
+// 启动 TUN 隧道并登记 UDP 端口 qwq
 async function startTun() {
   state._meshReady = false;
   state._relayNotified = false;
+
+  // 自动识别平台并准备 TUN 组件 (Windows自动下载 wintun.dll)
+  const pi = await tauriCmd('platform_info');
+  if (pi) {
+    if (pi.tun_kind === 'unsupported') {
+      toast('当前平台暂不支持 TUN', 'error');
+      return false;
+    }
+    if (!pi.component_ready) {
+      toast(`正在准备 TUN 组件 (${pi.component_name})…`);
+      await new Promise(r => setTimeout(r, 80));
+      try {
+        const res = await invokeStrict('ensure_tun_component');
+        toast(res || 'TUN 组件已就绪', 'ok');
+        loadPlatformInfo();
+      } catch (e) {
+        toast(`TUN 组件准备失败: ${e}`, 'error');
+        return false;
+      }
+    }
+  }
+
   let relay = null;
   try {
     const ri = await api.get('/api/relay/info');
@@ -208,20 +414,20 @@ async function startTun() {
     relay,
   };
   try {
-    await invokeStrict('mode_set', { mode: 'tun', tun_cfg: cfg });
-    const st = await tauriCmd('mode_get');
+    await invokeStrict('tun_start', { tun_cfg: cfg });
+    const st = await tauriCmd('tun_status');
     if (st && st.running && st.udp_port) {
       state._udpPort = st.udp_port;
       state.hasIPv6 = !!st.has_ipv6;
       state.ipv6 = st.ipv6 || '';
       state.publicIP = st.public_ip || '';
       state.publicPort = st.public_port || 0;
-      toast(`全局代理已启动 (UDP ${st.udp_port})`, 'ok');
+      toast(`隧道已启动 (UDP ${st.udp_port})`, 'ok');
       await doHeartbeat();      // 立刻登记 UDP 端口/地址信息
       await syncMapping();      // 立刻拉一次对端信息
       return true;
     }
-    toast('TUN 没启动起来, 请确认管理员权限 + wintun.dll 在 exe 同目录', 'error');
+    toast(`TUN 没启动起来: ${st?.tun_name || '请确认管理员/root权限'}`, 'error');
   } catch (e) {
     toast(`TUN 启动失败: ${e}`, 'error');
   }
@@ -233,8 +439,7 @@ async function enterRoom() {
   $('copy-code').textContent = state.roomCode;
   $('display-ip').textContent = state.virtualIP;
   $('display-gw').textContent = gatewayIP();
-  $('mesh-status').textContent = state.mode === 'tun' ? '等待连接' : '进程代理';
-  updateTopbar();
+  $('mesh-status').textContent = '等待连接';
   state._udpPort = 0;
   state._meshReady = false;
   state._relayNotified = false;
@@ -249,7 +454,7 @@ async function enterRoom() {
   await doHeartbeat();
   await syncMapping();
 
-  if (state.isTauri && state.virtualIP && state.mode === 'tun') {
+  if (state.isTauri && state.virtualIP) {
     await startTun();
   } else {
     doHeartbeat();
@@ -275,11 +480,9 @@ async function syncMapping() {
     const d = await api.get('/api/room/' + encodeURIComponent(state.roomCode) + '/mapping');
     state.subnetBase = d.subnet_base || state.subnetBase;
     if ($('display-gw')) $('display-gw').textContent = gatewayIP();
-    const flat = {};
     const peers = {};
     Object.values(d.mapping || {}).forEach(e => {
       if (e.virtual_ip && e.real_ip) {
-        flat[e.virtual_ip] = e.real_ip;
         peers[e.virtual_ip] = {
           real_ip: e.real_ip,
           udp_port: e.udp_port || 0,
@@ -290,7 +493,6 @@ async function syncMapping() {
         };
       }
     });
-    await tauriCmd('proxy_sync', { mapping_json: JSON.stringify(flat) });
     await tauriCmd('tun_sync', { mapping_json: JSON.stringify(peers) });
   } catch {}
 }
@@ -301,7 +503,7 @@ function ipNum(ip) {
 
 // 轮询链路状态: 全通提示成功, 打洞失败踢自己 qwq
 async function pollLinks() {
-  if (!state.roomCode || state.mode !== 'tun' || state._kickPending) return;
+  if (!state.roomCode || state._kickPending) return;
   const links = await tauriCmd('tun_links');
   if (!Array.isArray(links)) return;
   const failed = links.find(l => l.state === 'failed');
@@ -326,10 +528,10 @@ async function pollLinks() {
         toast('正在使用服务端流量转发，请注意流量使用', 'ok');
       }
     } else {
-      if (el) el.textContent = '稳定连接已建立，已开启全局代理';
+      if (el) el.textContent = '稳定连接已建立';
       if (!state._meshReady) {
         state._meshReady = true;
-        toast('稳定连接已建立，已开启全局代理', 'ok');
+        toast('稳定连接已建立', 'ok');
       }
     }
   } else {
@@ -386,7 +588,7 @@ async function kickSelf() {
   } finally {
     state._kickPending = false;
   }
-  showModal('无法将您加入组网，请使用进程代理。');
+  showModal('无法将您加入组网，请检查网络连接后重试。');
 }
 
 function showModal(msg) {
@@ -410,7 +612,9 @@ async function refreshMembers() {
     members.forEach(m => {
       const row = document.createElement('div');
       row.className = 'member' + (m.virtual_ip === state.virtualIP ? ' self' : '');
+      const initial = escapeHtml((m.username || '?').trim().slice(0, 1).toUpperCase());
       row.innerHTML = `
+        <div class="avatar">${initial}</div>
         <div class="name">${escapeHtml(m.username)}${m.virtual_ip === state.virtualIP ? '<span class="tag">我</span>' : ''}</div>
         <div class="ip">${escapeHtml(m.virtual_ip)}</div>
       `;
@@ -422,29 +626,87 @@ async function refreshMembers() {
 // 设置页 qwq
 function openSettings() {
   $('input-base').value = state.baseURL;
-  document.querySelector(`input[name="mode"][value="${state.mode}"]`).checked = true;
-  renderModeUI();
-  renderPortTable();
-  refreshListenerCount();
+  const cssInput = $('input-custom-css');
+  if (cssInput) cssInput.value = localStorage.getItem(LS_CSS) || '';
+  syncPresetButtons();
+  loadPlatformInfo();
   showPage('settings');
 }
 
-function renderModeUI() {
-  // 端口监听卡片只在 port_forward 模式显示
-  $('port-card').style.display = state.mode === 'port_forward' ? '' : 'none';
-  $('tun-card').style.display   = state.mode === 'tun' ? '' : 'none';
+// 顶栏设置/退出切换
+function toggleSettings() {
+  if (state.view === 'settings') {
+    const back = state.prevView === 'room' && state.roomCode ? 'room' : 'home';
+    showPage(back);
+    if (back === 'room') resumeRoomTimers();
+    return;
+  }
+  state.prevView = state.view === 'room' ? 'room' : 'home';
+  openSettings();
 }
 
-async function refreshListenerCount() {
-  if (state.mode === 'port_forward') {
-    const list = await tauriCmd('proxy_list') || [];
-    $('tun-status').textContent = list.length ? `监听 ${list.length} 个端口` : '未启动';
-    $('tun-udp').textContent = '—';
-  } else {
-    const st = await tauriCmd('mode_get');
-    $('tun-status').textContent = st?.running ? '运行中' : '未启动';
-    $('tun-udp').textContent = st?.udp_port || '—';
+// 从设置页返回房间时恢复轮询 qwq
+function resumeRoomTimers() {
+  if (!state.roomCode) return;
+  state.memberTimer    = setInterval(refreshMembers, 3000);
+  state.heartbeatTimer = setInterval(doHeartbeat, 5000);
+  state.mappingTimer   = setInterval(syncMapping, 3000);
+  state.linksTimer     = setInterval(pollLinks, 1000);
+  refreshMembers();
+  doHeartbeat();
+  syncMapping();
+  pollLinks();
+}
+
+async function loadPlatformInfo() {
+  const el = $('platform-info');
+  if (!el) return;
+  if (!state.isTauri) {
+    el.textContent = 'Browser';
+    return;
   }
+  const pi = await tauriCmd('platform_info');
+  if (!pi) return;
+  el.textContent = pi.system || `${pi.os} ${pi.arch}`;
+}
+
+function syncPresetButtons() {
+  const cur = (localStorage.getItem(LS_CSS) || '').trim();
+  let activeName = '';
+  document.querySelectorAll('.preset-btn').forEach(b => {
+    const css = (PRESET_CSS[b.dataset.preset] || '').trim();
+    const match = !!cur && css === cur;
+    b.classList.toggle('active', match);
+    if (match) activeName = b.textContent;
+  });
+  const st = $('css-status');
+  if (st) {
+    if (!cur) st.textContent = '当前：默认样式';
+    else if (activeName) st.textContent = `当前：预设「${activeName}」`;
+    else st.textContent = '当前：自定义样式';
+  }
+}
+
+function applyCustomCSS(css) {
+  const val = css || '';
+  let el = $('custom-css');
+  if (!el) {
+    el = document.createElement('style');
+    el.id = 'custom-css';
+    document.head.appendChild(el);
+  }
+  el.textContent = val;
+  localStorage.setItem(LS_CSS, val);
+  syncPresetButtons();
+}
+
+function loadCustomCSS() {
+  const val = localStorage.getItem(LS_CSS) || '';
+  const el = document.createElement('style');
+  el.id = 'custom-css';
+  el.textContent = val;
+  document.head.appendChild(el);
+  syncPresetButtons();
 }
 
 function saveBase() {
@@ -462,63 +724,6 @@ async function testConnection() {
   toast(ok ? '连接正常' : '连接失败', ok ? 'ok' : 'error');
 }
 
-// 端口表格 qwq
-function renderPortTable() {
-  const list = $('port-list');
-  list.innerHTML = '';
-  if (state.ports.length === 0) {
-    list.innerHTML = '<div class="port-empty">还没配置端口, 点下方 "+ 添加端口"</div>';
-    return;
-  }
-  state.ports.forEach((p, i) => {
-    const row = document.createElement('div');
-    row.className = 'port-row';
-    row.innerHTML = `
-      <div class="p-cell p-port"><input type="number" value="${p.local_port}" min="1" max="65535" data-field="local_port" data-idx="${i}" /></div>
-      <div class="p-cell p-vip"><input value="${escapeHtml(p.virtual_ip)}" data-field="virtual_ip" data-idx="${i}" /></div>
-      <div class="p-cell p-rport"><input type="number" value="${p.remote_port}" min="1" max="65535" data-field="remote_port" data-idx="${i}" /></div>
-      <div class="p-cell p-del"><button class="btn btn-danger btn-sm" data-del="${i}">×</button></div>
-    `;
-    list.appendChild(row);
-  });
-}
-
-function collectPorts() {
-  const result = [...state.ports];
-  document.querySelectorAll('#port-list input').forEach(inp => {
-    const idx = +inp.dataset.idx;
-    const field = inp.dataset.field;
-    result[idx] = result[idx] || {};
-    if (field === 'local_port' || field === 'remote_port') result[idx][field] = +inp.value || 0;
-    else result[idx][field] = inp.value.trim();
-  });
-  return result.filter(p => p.local_port && p.virtual_ip && p.remote_port);
-}
-
-async function saveAndStartPorts() {
-  state.ports = collectPorts();
-  localStorage.setItem(LS_PORTS, JSON.stringify(state.ports));
-  await tauriCmd('proxy_stop_all');
-  for (const p of state.ports) {
-    await tauriCmd('proxy_start', {
-      local_port: p.local_port,
-      remote_port: p.remote_port,
-      virtual_ip: p.virtual_ip,
-    });
-  }
-  toast(`已启动 ${state.ports.length} 个隧道`, 'ok');
-  refreshListenerCount();
-}
-async function stopAllPorts() {
-  await tauriCmd('proxy_stop_all');
-  toast('已全部停止', 'ok');
-  refreshListenerCount();
-}
-
-function updateTopbar() {
-  $('current-mode').textContent = state.mode === 'tun' ? '全局代理' : '端口监听';
-}
-
 // 事件绑定 qwq
 document.addEventListener('click', async (e) => {
   const t = e.target;
@@ -527,8 +732,7 @@ document.addEventListener('click', async (e) => {
   if (id === 'btn-create')   createRoom();
   if (id === 'btn-join')     joinRoom();
   if (id === 'btn-leave')    leaveRoom();
-  if (id === 'btn-settings') openSettings();
-  if (id === 'btn-back')     showPage('home');
+  if (id === 'btn-settings') toggleSettings();
   if (id === 'btn-modal-ok') hideModal();
 
   if (id === 'btn-save-base') saveBase();
@@ -540,15 +744,31 @@ document.addEventListener('click', async (e) => {
     toast('已重置', 'ok');
   }
 
-  if (id === 'btn-add-port') {
-    state.ports.push({ local_port: 25565, remote_port: 25565, virtual_ip: '10.1.1.3' });
-    renderPortTable();
+  if (id === 'btn-import-css') $('input-css-file').click();
+  if (id === 'btn-apply-css') {
+    applyCustomCSS($('input-custom-css').value);
+    toast('已应用样式', 'ok');
   }
-  if (id === 'btn-save-ports') saveAndStartPorts();
-  if (id === 'btn-stop-all')   stopAllPorts();
+  if (id === 'btn-clear-css') {
+    $('input-custom-css').value = '';
+    applyCustomCSS('');
+    toast('已恢复默认样式', 'ok');
+  }
 
-  const delIdx = t.dataset.del;
-  if (delIdx !== undefined) { state.ports.splice(+delIdx, 1); renderPortTable(); }
+  const offLink = t.closest && t.closest('#link-official');
+  if (offLink) {
+    e.preventDefault();
+    if (state.isTauri) tauriCmd('open_external', { url: offLink.href });
+    else window.open(offLink.href, '_blank');
+  }
+
+  const presetBtn = t.closest && t.closest('.preset-btn');
+  if (presetBtn) {
+    const css = PRESET_CSS[presetBtn.dataset.preset] || '';
+    $('input-custom-css').value = css;
+    applyCustomCSS(css);
+    toast('已应用预设样式', 'ok');
+  }
 
   if (id === 'btn-copy') {
     navigator.clipboard.writeText(state.roomCode).then(
@@ -558,27 +778,19 @@ document.addEventListener('click', async (e) => {
   }
 });
 
-// 模式切换 (radio change)
-document.addEventListener('change', async (e) => {
-  if (e.target.matches('input[name="mode"]')) {
-    const newMode = e.target.value;
-    state.mode = newMode;
-    localStorage.setItem(LS_MODE, newMode);
-    renderModeUI();
-    updateTopbar();
-    toast(`已切换模式: ${newMode === 'tun' ? '全局代理' : '端口监听'}`, 'ok');
-
-    // 如果已经在房间, 立即应用
-    if (state.roomCode && state.isTauri) {
-      if (newMode === 'tun') {
-        await startTun();
-      } else {
-        await tauriCmd('mode_set', { mode: 'port_forward' });
-        state._udpPort = 0;
-        doHeartbeat();
-      }
-      refreshListenerCount();
-    }
+document.addEventListener('change', (e) => {
+  if (e.target && e.target.id === 'input-css-file') {
+    const file = e.target.files && e.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const txt = String(reader.result || '');
+      $('input-custom-css').value = txt;
+      applyCustomCSS(txt);
+      toast('已导入样式', 'ok');
+    };
+    reader.readAsText(file);
+    e.target.value = '';
   }
 });
 
@@ -598,5 +810,5 @@ function escapeHtml(s) {
   );
 }
 
-updateTopbar();
+loadCustomCSS();
 showPage('home');

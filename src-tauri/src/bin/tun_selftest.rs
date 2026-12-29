@@ -144,7 +144,7 @@ fn main() {
     }
 
     // 延迟登记端口的对端, 用来验证对端TUN启动慢时不会误超时
-    let late_sock = UdpSocket::bind("127.0.0.1:0").expect("bind late socket");
+    let late_sock = UdpSocket::bind("127.0.0.2:0").expect("bind late socket");
     let late_port = late_sock.local_addr().unwrap().port();
     late_sock
         .set_read_timeout(Some(Duration::from_millis(100)))
@@ -221,7 +221,7 @@ fn main() {
     mapping.insert(
         late_vip.to_string(),
         PeerInfo {
-            real_ip: "127.0.0.1".into(),
+            real_ip: "127.0.0.2".into(),
             udp_port: 0,
             ipv6: None,
             has_ipv6: false,
@@ -366,7 +366,7 @@ fn main() {
     let mut updated = state.list_mappings();
     if let Some(info) = updated.get_mut(late_vip) {
         info.udp_port = late_port;
-        info.public_ip = Some("127.0.0.1".into());
+        info.public_ip = Some("127.0.0.2".into());
         info.public_port = late_port;
     }
     state.update_mapping(updated);
